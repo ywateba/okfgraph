@@ -312,6 +312,14 @@ class ProjectConfig:
                 )
             )
 
+        # If inputs.business didn't explicitly set structuring_mode, inherit from inputs.documents (default deterministic)
+        if "structuring_mode" not in business_inputs:
+            enabled_docs = [d for d in self.document_inputs if d.enabled]
+            if enabled_docs:
+                self.structuring_mode = enabled_docs[0].structuring_mode
+            elif isinstance(raw_doc_inputs, list):
+                self.structuring_mode = "deterministic"
+
         # Inputs -> Business -> Remote Document Sources
         self.document_sources: list[DocumentSourceConfig] = []
         raw_doc_sources = business_inputs.get("sources") or []

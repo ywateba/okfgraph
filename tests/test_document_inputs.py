@@ -37,6 +37,7 @@ inputs:
         encoding="utf-8",
     )
     cfg = load_config(str(proj_multi))
+    assert cfg.structuring_mode == "deterministic"
     assert len(cfg.document_inputs) == 3
     assert cfg.document_inputs[0].name == "architecture"
     assert cfg.document_inputs[0].structuring_mode == "deterministic"
