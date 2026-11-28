@@ -304,3 +304,7 @@ def extract_python_ast_graph(
     out.setdefault("metadata", {})["nodes_count"] = len(out["nodes"])
     out["metadata"]["edges_count"] = len(out["edges"])
     return out
+
+
+# Backward-compatible alias
+extract_python_repo_graph = extract_python_ast_graph

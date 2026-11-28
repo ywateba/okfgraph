@@ -171,9 +171,9 @@ def main():
     parser.add_argument("--project", required=True, help="Path to project.yaml")
     parser.add_argument(
         "--mode",
-        choices=["llm", "deterministic", "hybrid"],
+        choices=["llm", "deterministic", "hybrid", "none"],
         default=None,
-        help="Override inputs.business.structuring_mode from project.yaml",
+        help="Override per-input structuring_mode from project.yaml",
     )
     parser.add_argument(
         "--force",
@@ -196,18 +196,26 @@ def main():
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    print(f"\n[*] Structuring Business Documents (mode: {mode})...")
+    print(f"\n[*] Structuring Documents (default mode: {mode})...")
 
     det_structurer = None
-    if mode in ("deterministic", "hybrid"):
-        use_emb = getattr(cfg, "use_embeddings_for_structuring", True)
-        det_structurer = DeterministicStructurer(
-            documentation_list=cfg.documentation_list,
-            kg_path=cfg.knowledge_graph_json,
-            use_embeddings=use_emb,
-        )
-        emb_status = "enabled" if det_structurer.embeddings is not None else "disabled/fallback"
-        print(f"[*] Deterministic structurer ready (embeddings: {emb_status}, code symbols: {len(det_structurer.known_code_symbols)})")
+
+    def _get_det_structurer() -> DeterministicStructurer:
+        nonlocal det_structurer
+        if det_structurer is None:
+            use_emb = getattr(cfg, "use_embeddings_for_structuring", True)
+            doc_paths = list(getattr(cfg, "documentation_list", []) or [])
+            for di in getattr(cfg, "document_inputs", []) or []:
+                if di.enabled and di.path not in doc_paths:
+                    doc_paths.append(di.path)
+            det_structurer = DeterministicStructurer(
+                documentation_list=doc_paths,
+                kg_path=cfg.knowledge_graph_json,
+                use_embeddings=use_emb,
+            )
+            emb_status = "enabled" if det_structurer.embeddings is not None else "disabled/fallback"
+            print(f"[*] Deterministic structurer ready (embeddings: {emb_status}, code symbols: {len(det_structurer.known_code_symbols)})")
+        return det_structurer
 
     # Load existing summary
     if os.path.exists(SUMMARY_MD):
@@ -226,6 +234,15 @@ def main():
             print(f"  [SKIP] Already done: {fname}")
             continue
 
+        # Load per-document sidecar metadata (carries per-input structuring_mode & description)
+        doc_meta = load_document_metadata(TEXT_DIR, stem)
+        doc_mode = args.mode or (doc_meta.get("structuring_mode") if doc_meta else None) or mode
+        doc_context = (doc_meta.get("input_description") if doc_meta else None) or cfg.business_context
+
+        if doc_mode == "none":
+            print(f"  [SKIP] Structuring disabled (mode=none): {fname}")
+            continue
+
         json_out = os.path.join(OUTPUT_DIR, stem + ".json")
         if os.path.exists(json_out) and not args.force:
             print(f"  [SKIP] JSON exists: {fname}")
@@ -236,18 +253,18 @@ def main():
             new_sections.append(build_summary_section(data, related))
             continue
 
-        print(f"  [RUN] Processing ({mode}): {fname}")
+        print(f"  [RUN] Processing ({doc_mode}): {fname}")
         with open(os.path.join(TEXT_DIR, fname), encoding="utf-8") as f:
             text = f.read()
 
-        if mode == "deterministic":
-            data = det_structurer.structure(fname, text)
-        elif mode == "hybrid":
-            det_data = det_structurer.structure(fname, text)
-            llm_data = structure_document(fname, text, cfg.business_context)
+        if doc_mode == "deterministic":
+            data = _get_det_structurer().structure(fname, text)
+        elif doc_mode == "hybrid":
+            det_data = _get_det_structurer().structure(fname, text)
+            llm_data = structure_document(fname, text, doc_context)
             data = merge_structured_results(det_data, llm_data)
         else:
-            data = structure_document(fname, text, cfg.business_context)
+            data = structure_document(fname, text, doc_context)
             if data is not None:
                 data.setdefault("_extraction_mode", "llm")
 
@@ -256,9 +273,10 @@ def main():
             continue
 
         # Attach temporal/provenance metadata from extractor sidecar (<stem>.meta.json)
-        doc_meta = load_document_metadata(TEXT_DIR, stem)
         if doc_meta:
             data.setdefault("document_metadata", doc_meta)
+            if doc_meta.get("input_name"):
+                data.setdefault("input_source", doc_meta["input_name"])
             for field in ("document_date", "created_at", "modified_at", "date_source", "author", "revision"):
                 if doc_meta.get(field) and not data.get(field):
                     data[field] = doc_meta[field]

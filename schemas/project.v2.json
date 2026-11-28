@@ -131,6 +131,38 @@
       "type": "object",
       "description": "Input sources for business specifications, source code, and documentation.",
       "properties": {
+        "documents": {
+          "type": "array",
+          "description": "Flexible list of 0, 1, or many document inputs (architecture docs, RFCs, runbooks, business specs), each with its own path, description, and structuring_mode.",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Logical label for this document collection (e.g. 'architecture', 'runbooks', 'specs')."
+              },
+              "path": {
+                "type": "string",
+                "description": "Relative or absolute path to a directory or single file (.md, .txt, .docx, .pptx)."
+              },
+              "description": {
+                "type": "string",
+                "description": "Domain/context description for this input, used during structuring and tagged on extracted nodes."
+              },
+              "structuring_mode": {
+                "type": "string",
+                "enum": ["deterministic", "hybrid", "llm", "none"],
+                "default": "deterministic",
+                "description": "How to structure documents from this input ('none' extracts raw text only)."
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              }
+            }
+          }
+        },
         "business": {
           "type": "object",
           "properties": {

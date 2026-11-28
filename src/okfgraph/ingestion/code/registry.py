@@ -27,9 +27,9 @@ class PythonASTExtractor(CodeExtractor):
     priority = 60
 
     def extract(self, repo_path: str, cfg: Any = None) -> dict[str, Any]:
-        from okfgraph.ingestion.code.python_ast import extract_python_repo_graph
+        from okfgraph.ingestion.code.python_ast import extract_python_ast_graph
 
-        return extract_python_repo_graph(repo_path)
+        return extract_python_ast_graph(repo_path)
 
 
 class GraphifyCodeExtractor(CodeExtractor):

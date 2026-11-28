@@ -47,6 +47,9 @@ def test_code_extractor_registry_and_extension_resolution():
         # Pure Python resolves to built-in 4-edge Python AST extractor
         py_ext = resolve_code_extractor([".py"])
         assert py_ext.name == "python"
+        py_graph = py_ext.extract("benchmarks/sample_project/src")
+        assert len(py_graph["nodes"]) > 0
+        assert len(py_graph["edges"]) > 0
 
         # Explicit preferred_name overrides extension matching
         explicit = resolve_code_extractor([".py"], preferred_name="dummy_dsl")

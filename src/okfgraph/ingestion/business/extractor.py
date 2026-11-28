@@ -275,7 +275,7 @@ def extract_text_from_pptx(file_path):
     return "\n".join(full_text)
 
 
-def process_document(file_path, output_dir):
+def process_document(file_path, output_dir, *, input_meta: dict[str, Any] | None = None):
     filename = os.path.basename(file_path)
     print(f"Processing: {filename}")
 
@@ -331,6 +331,10 @@ def process_document(file_path, output_dir):
         f.write(text)
 
     meta = extract_document_metadata(file_path, embedded_meta=embedded_meta, raw_text=text)
+    if input_meta:
+        for k in ("input_name", "input_description", "structuring_mode"):
+            if input_meta.get(k) is not None:
+                meta[k] = input_meta[k]
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2, ensure_ascii=False)
 
@@ -348,23 +352,47 @@ def main():
 
     cfg = load_config(args.project)
 
-    docs_list = cfg.documentation_list
     output_dir = cfg.extracted_text_dir
+    doc_inputs = [d for d in getattr(cfg, "document_inputs", []) if getattr(d, "enabled", True)]
+    docs_list = list(getattr(cfg, "documentation_list", []) or [])
 
-    if not docs_list:
-        print("[*] No documentation sources found.")
+    if not doc_inputs and not docs_list:
+        print("[*] No document inputs found.")
         return
 
     os.makedirs(output_dir, exist_ok=True)
+    seen_files: set[str] = set()
 
-    for doc_item in docs_list:
-        if os.path.isfile(doc_item):
-            process_document(doc_item, output_dir)
-        elif os.path.isdir(doc_item):
-            for root, _, files in os.walk(doc_item):
+    def _walk_and_extract(target_path: str, meta_info: dict[str, Any] | None = None) -> None:
+        if not target_path or not os.path.exists(target_path):
+            return
+        if os.path.isfile(target_path):
+            abs_f = os.path.abspath(target_path)
+            if abs_f not in seen_files:
+                seen_files.add(abs_f)
+                process_document(abs_f, output_dir, input_meta=meta_info)
+        elif os.path.isdir(target_path):
+            for root, _, files in os.walk(target_path):
                 for filename in sorted(files):
-                    file_path = os.path.join(root, filename)
-                    process_document(file_path, output_dir)
+                    abs_f = os.path.abspath(os.path.join(root, filename))
+                    if abs_f not in seen_files:
+                        seen_files.add(abs_f)
+                        process_document(abs_f, output_dir, input_meta=meta_info)
+
+    # 1. Process configured inputs.documents (each carries its own name, description, structuring_mode)
+    for di in doc_inputs:
+        _walk_and_extract(
+            di.path,
+            meta_info={
+                "input_name": di.name,
+                "input_description": di.description,
+                "structuring_mode": di.structuring_mode,
+            },
+        )
+
+    # 2. Process any additional documentation_list entries not already covered above
+    for doc_item in docs_list:
+        _walk_and_extract(doc_item, meta_info=None)
 
 
 if __name__ == "__main__":

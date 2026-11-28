@@ -162,6 +162,15 @@ def interpolate_env(
 
 
 @dataclass
+class DocumentInput:
+    name: str
+    path: str
+    description: str = ""
+    structuring_mode: str = "deterministic"  # deterministic | hybrid | llm | none
+    enabled: bool = True
+
+
+@dataclass
 class DocumentSourceConfig:
     name: str
     type: str
@@ -247,18 +256,61 @@ class ProjectConfig:
         # Inputs
         inputs = self.data.get("inputs", {}) or {}
 
-        # Inputs -> Business
+        # Inputs -> Business (legacy single-folder input, kept for full backward compatibility)
         business_inputs = inputs.get("business", {}) or {}
         self.business_docs_dir = self._resolve(business_inputs.get("business_docs_dir"))
         self.business_context = business_inputs.get("business_context", "You are an expert business analyst and software architect.")
         raw_mode = str(business_inputs.get("structuring_mode", "llm")).strip().lower()
-        if raw_mode not in ("llm", "deterministic", "hybrid"):
+        if raw_mode not in ("llm", "deterministic", "hybrid", "none"):
             self.config_warnings.append(
                 f"Unknown inputs.business.structuring_mode '{raw_mode}'; falling back to 'llm'."
             )
             raw_mode = "llm"
         self.structuring_mode = raw_mode
         self.use_embeddings_for_structuring = bool(business_inputs.get("use_embeddings_for_structuring", True))
+
+        # Inputs -> Documents (flexible 0..N document inputs with per-input path, description, structuring_mode)
+        self.document_inputs: list[DocumentInput] = []
+        raw_doc_inputs = inputs.get("documents")
+        if isinstance(raw_doc_inputs, list):
+            for idx, entry in enumerate(raw_doc_inputs):
+                if not isinstance(entry, dict):
+                    continue
+                raw_path = entry.get("path")
+                if not raw_path:
+                    continue
+                resolved_path = self._resolve(str(raw_path))
+                if not resolved_path:
+                    continue
+                d_name = str(entry.get("name") or f"doc_input_{idx + 1}").strip()
+                d_desc = str(entry.get("description") or "").strip()
+                d_mode = str(entry.get("structuring_mode", "deterministic")).strip().lower()
+                if d_mode not in ("llm", "deterministic", "hybrid", "none"):
+                    self.config_warnings.append(
+                        f"Unknown structuring_mode '{d_mode}' on inputs.documents[{idx}] ('{d_name}'); falling back to 'deterministic'."
+                    )
+                    d_mode = "deterministic"
+                d_enabled = bool(entry.get("enabled", True))
+                self.document_inputs.append(
+                    DocumentInput(
+                        name=d_name,
+                        path=resolved_path,
+                        description=d_desc,
+                        structuring_mode=d_mode,
+                        enabled=d_enabled,
+                    )
+                )
+        elif self.business_docs_dir:
+            # Backward-compatible synthesis from legacy inputs.business
+            self.document_inputs.append(
+                DocumentInput(
+                    name="business",
+                    path=self.business_docs_dir,
+                    description=self.business_context,
+                    structuring_mode=self.structuring_mode,
+                    enabled=True,
+                )
+            )
 
         # Inputs -> Business -> Remote Document Sources
         self.document_sources: list[DocumentSourceConfig] = []
