@@ -34,127 +34,368 @@ def find_default_project():
     return None
 
 
-def cmd_init(args):
-    """Initializes a starter project.yaml, llm_config.json, and .env configuration."""
+def _prompt_text(prompt: str, default: str = "", input_fn=input) -> str:
+    suffix = f" [{default}]" if default else ""
+    try:
+        raw = input_fn(f"{prompt}{suffix}: ")
+    except EOFError:
+        return default
+    val = str(raw).strip()
+    return val if val else default
+
+
+def _prompt_bool(prompt: str, default: bool = True, input_fn=input) -> bool:
+    hint = "Y/n" if default else "y/N"
+    try:
+        raw = input_fn(f"{prompt} [{hint}]: ")
+    except EOFError:
+        return default
+    val = str(raw).strip().lower()
+    if not val:
+        return default
+    return val in ("y", "yes", "true", "1")
+
+
+def _prompt_choice(prompt: str, choices: list[str], default: str, input_fn=input) -> str:
+    opts = "/".join(choices)
+    while True:
+        val = _prompt_text(f"{prompt} ({opts})", default=default, input_fn=input_fn).lower()
+        if val in choices:
+            return val
+        print(f"  Please choose one of: {', '.join(choices)}")
+
+
+def _detect_default_repo_path(project_dir: str) -> str:
+    return "./src" if os.path.isdir(os.path.join(project_dir, "src")) else "."
+
+
+def _detect_default_documents(project_dir: str) -> list[dict]:
+    docs: list[dict] = []
+    if os.path.isfile(os.path.join(project_dir, "README.md")):
+        docs.append({
+            "name": "overview",
+            "path": "README.md",
+            "description": "Project overview and getting-started documentation.",
+            "structuring_mode": "deterministic",
+        })
+    if os.path.isdir(os.path.join(project_dir, "docs")):
+        docs.append({
+            "name": "docs",
+            "path": "docs/",
+            "description": "Architecture, design specifications, and guides.",
+            "structuring_mode": "deterministic",
+        })
+    return docs
+
+
+def _run_init_wizard(project_dir: str, default_name: str, input_fn=input) -> dict:
+    """Interactive wizard to build a valid schema-v2 project.yaml structure."""
+    print("\n============================================================")
+    print("  OKFGraph Interactive Project Setup (Schema v2)")
+    print("  Press Enter to accept any [default].")
+    print("============================================================\n")
+
+    project_name = _prompt_text("1. Project name", default=default_name, input_fn=input_fn)
+
+    # 2. Source code
+    print("\n2. Source Code")
+    include_code = _prompt_bool("   Index a source code repository?", default=True, input_fn=input_fn)
+    source_code_cfg = None
+    if include_code:
+        repo_path = _prompt_text(
+            "   Source code path",
+            default=_detect_default_repo_path(project_dir),
+            input_fn=input_fn,
+        )
+        raw_exts = _prompt_text(
+            "   File extensions (comma-separated)",
+            default=".py, .ts, .js",
+            input_fn=input_fn,
+        )
+        exts = [
+            (e if e.startswith(".") else f".{e}")
+            for e in (p.strip() for p in raw_exts.split(","))
+            if e
+        ] or [".py"]
+        branch = _prompt_text("   Primary branch name", default="main", input_fn=input_fn)
+        source_code_cfg = {
+            "repository_path": repo_path,
+            "file_extensions": exts,
+            "branches": [{"name": branch, "description": "Primary branch"}],
+        }
+
+    # 3. Document inputs (0..N)
+    print("\n3. Document Inputs (add 0, 1, or many doc folders/files)")
+    doc_inputs: list[dict] = []
+    suggested = _detect_default_documents(project_dir)
+    first_default_path = suggested[0]["path"] if suggested else "docs/"
+    first_default_name = suggested[0]["name"] if suggested else "docs"
+
+    add_more = _prompt_bool("   Add a document input?", default=True, input_fn=input_fn)
+    idx = 0
+    while add_more:
+        idx += 1
+        d_name = _prompt_text(
+            f"   Input #{idx} name",
+            default=(first_default_name if idx == 1 else f"docs_{idx}"),
+            input_fn=input_fn,
+        )
+        d_path = _prompt_text(
+            f"   Input #{idx} path (folder or file)",
+            default=(first_default_path if idx == 1 else ""),
+            input_fn=input_fn,
+        )
+        if d_path:
+            d_desc = _prompt_text(
+                f"   Input #{idx} description",
+                default=f"{d_name.replace('_', ' ').title()} documentation",
+                input_fn=input_fn,
+            )
+            d_mode = _prompt_choice(
+                f"   Input #{idx} structuring mode",
+                choices=["deterministic", "hybrid", "llm", "none"],
+                default="deterministic",
+                input_fn=input_fn,
+            )
+            doc_inputs.append({
+                "name": d_name,
+                "path": d_path,
+                "description": d_desc,
+                "structuring_mode": d_mode,
+            })
+        add_more = _prompt_bool("   Add another document input?", default=False, input_fn=input_fn)
+
+    # 4. Ticket system (optional)
+    print("\n4. Ticket System Integration (optional)")
+    ticket_type = _prompt_choice(
+        "   Ticket connector",
+        choices=["none", "github", "jira", "gitlab", "azure_devops", "file"],
+        default="none",
+        input_fn=input_fn,
+    )
+    ticket_sources: list[dict] = []
+    scan_git_log = False
+    if ticket_type == "github":
+        owner = _prompt_text("   GitHub owner/org", default="your-org", input_fn=input_fn)
+        repo = _prompt_text("   GitHub repository", default="your-repo", input_fn=input_fn)
+        ticket_sources.append({
+            "name": "main",
+            "type": "github",
+            "enabled": True,
+            "options": {"owner": owner, "repo": repo},
+            "auth": {"token": "${GITHUB_TOKEN}"},
+        })
+        scan_git_log = True
+    elif ticket_type == "jira":
+        url = _prompt_text("   Jira URL", default="https://your-domain.atlassian.net", input_fn=input_fn)
+        pkey = _prompt_text("   Jira project key", default="PROJ", input_fn=input_fn)
+        ticket_sources.append({
+            "name": "main",
+            "type": "jira",
+            "enabled": True,
+            "options": {"url": url, "project_key": pkey, "deployment": "cloud"},
+            "auth": {"email": "${JIRA_EMAIL}", "token": "${JIRA_API_TOKEN}"},
+        })
+        scan_git_log = True
+    elif ticket_type == "gitlab":
+        proj = _prompt_text("   GitLab project (group/repo)", default="your-group/your-repo", input_fn=input_fn)
+        ticket_sources.append({
+            "name": "main",
+            "type": "gitlab",
+            "enabled": True,
+            "options": {"project": proj},
+            "auth": {"token": "${GITLAB_TOKEN}"},
+        })
+        scan_git_log = True
+    elif ticket_type == "azure_devops":
+        org = _prompt_text("   Azure DevOps organization", default="your-org", input_fn=input_fn)
+        proj = _prompt_text("   Azure DevOps project", default="your-project", input_fn=input_fn)
+        ticket_sources.append({
+            "name": "main",
+            "type": "azure_devops",
+            "enabled": True,
+            "options": {"organization": org, "project": proj},
+            "auth": {"token": "${AZURE_DEVOPS_PAT}"},
+        })
+        scan_git_log = True
+    elif ticket_type == "file":
+        fpath = _prompt_text("   Ticket export file path", default="inputs/tickets_export.csv", input_fn=input_fn)
+        fmt = _prompt_choice("   File format", choices=["csv", "jsonl", "json", "markdown"], default="csv", input_fn=input_fn)
+        ticket_sources.append({
+            "name": "main",
+            "type": "file",
+            "enabled": True,
+            "options": {"path": fpath, "format": fmt},
+        })
+
+    # 5. Active LLM provider
+    print("\n5. LLM Provider Mode (llm_config.json)")
+    active_provider = _prompt_choice(
+        "   Active provider (mcp = $0 cloud cost via Host LLM)",
+        choices=["mcp", "ollama", "gemini", "openai", "anthropic", "deepseek"],
+        default="mcp",
+        input_fn=input_fn,
+    )
+    print()
+
+    return {
+        "project_name": project_name,
+        "source_code": source_code_cfg,
+        "documents": doc_inputs,
+        "ticket_sources": ticket_sources,
+        "scan_git_log": scan_git_log,
+        "active_provider": active_provider,
+    }
+
+
+def _build_project_yaml_text(cfg_spec: dict) -> str:
+    import yaml
+
+    inputs_block: dict = {}
+    if cfg_spec.get("source_code"):
+        inputs_block["source_code"] = cfg_spec["source_code"]
+    inputs_block["documents"] = cfg_spec.get("documents", [])
+
+    doc_paths = [d["path"] for d in cfg_spec.get("documents", []) if d.get("path")]
+    if doc_paths:
+        inputs_block["documentation"] = {
+            "sources": doc_paths,
+            "sidepanel": {
+                "General": {
+                    "title": "General Architecture",
+                    "priority": 0,
+                    "description": "General documentation",
+                }
+            },
+        }
+
+    data = {
+        "$schema": "./schemas/project.v2.json",
+        "schema_version": 2,
+        "project_name": cfg_spec["project_name"],
+        "project_folder": ".",
+        "use_graphify": True,
+        "tickets": {
+            "output_dir": "inputs/tickets",
+            "scan_git_log": bool(cfg_spec.get("scan_git_log", False)),
+            "sources": cfg_spec.get("ticket_sources", []),
+        },
+        "inputs": inputs_block,
+        "artifacts": {
+            "extracted_text_dir": "artifacts/extracted_text",
+            "structured_json_dir": "artifacts/structured_json",
+            "markdown_docs_dir": "artifacts/markdown_docs",
+            "markdown_features_dir": "artifacts/markdown_features",
+            "markdown_concepts_dir": "artifacts/markdown_concepts",
+            "knowledge_base_json": "artifacts/knowledge_base.json",
+            "knowledge_graph_json": "artifacts/knowledge_graph_nodes_edges.json",
+            "html_site_dir": "artifacts/htmldoc",
+        },
+        "export": {
+            "version": "1.0.0",
+            "html_dir": "artifacts/exported_html",
+            "docx_dir": "artifacts/exported_docx",
+            "docx_master_title": f"{cfg_spec['project_name']} Knowledge Base & Architecture Manual",
+            "theme": "modern-dark",
+            "include_search": True,
+        },
+    }
+    header = (
+        f"# OKFGraph Project Configuration for {cfg_spec['project_name']}\n"
+        "# yaml-language-server: $schema=./schemas/project.v2.json\n"
+    )
+    return header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+
+
+def cmd_init(args, *, input_fn=input):
+    """Initializes a starter schema-v2 project.yaml, llm_config.json, and .env configuration."""
     target_file = args.path or "project.yaml"
     project_dir = os.path.dirname(os.path.abspath(target_file))
-    project_name = args.name or os.path.basename(os.getcwd()).replace("-", " ").title()
+    default_name = args.name or os.path.basename(project_dir).replace("-", " ").title()
 
     os.makedirs(project_dir, exist_ok=True)
+
+    use_interactive = bool(getattr(args, "interactive", False)) or (
+        not bool(getattr(args, "yes", False))
+        and hasattr(sys.stdin, "isatty")
+        and sys.stdin.isatty()
+    )
+
+    if use_interactive:
+        cfg_spec = _run_init_wizard(project_dir, default_name, input_fn=input_fn)
+    else:
+        cfg_spec = {
+            "project_name": default_name,
+            "source_code": {
+                "repository_path": _detect_default_repo_path(project_dir),
+                "file_extensions": [".py", ".ts", ".js"],
+                "branches": [{"name": "main", "description": "Primary branch"}],
+            },
+            "documents": _detect_default_documents(project_dir),
+            "ticket_sources": [],
+            "scan_git_log": False,
+            "active_provider": "mcp",
+        }
 
     # 1. Create project.yaml
     if os.path.exists(target_file) and not args.force:
         print(f"[!] File already exists: {target_file}. (Use --force to overwrite)")
     else:
-        template = f"""# Project Configuration for {project_name}
-schema_version: 2
-project_name: "{project_name}"
-project_folder: "."
-use_graphify: true
-
-# Ticket Systems Integration (Optional — uncomment one or more sources to enable)
-tickets:
-  output_dir: "inputs/tickets"
-  scan_git_log: false
-  sources: []
-  #   - name: main
-  #     type: jira
-  #     options:
-  #       url: "https://your-domain.atlassian.net"
-  #       project_key: "PROJ"
-  #     auth:
-  #       email: "${{JIRA_EMAIL}}"
-  #       token: "${{JIRA_API_TOKEN}}"
-  #
-  #   - name: github_issues
-  #     type: github
-  #     options:
-  #       owner: "your-org"
-  #       repo: "your-repo"
-  #     auth:
-  #       token: "${{GITHUB_TOKEN}}"
-  #
-  #   - name: csv_export
-  #     type: file
-  #     options:
-  #       path: "inputs/tickets_export.csv"
-  #       format: csv
-
-inputs:
-  business:
-    business_docs_dir: "inputs/business_docs"
-    business_context: "You are an expert software architect and business analyst."
-  source_code: 
-    repository_path: "."
-    file_extensions: [".js", ".jsx", ".ts", ".tsx", ".py"]
-    branches: [
-      {{
-        "name": "main",
-        "description": "the primary branch"
-      }}
-    ]
-  documentation: [
-    "README.md"
-  ]
-
-artifacts:
-  extracted_text_dir: "artifacts/extracted_text"
-  structured_json_dir: "artifacts/structured_json"
-  markdown_docs_dir: "artifacts/markdown_docs"
-  markdown_features_dir: "artifacts/markdown_features"
-  markdown_concepts_dir: "artifacts/markdown_concepts"
-  knowledge_base_json: "artifacts/knowledge_base.json"
-  knowledge_graph_json: "artifacts/knowledge_graph_nodes_edges.json"
-  html_site_dir: "artifacts/htmldoc"
-"""
+        template = _build_project_yaml_text(cfg_spec)
         with open(target_file, "w", encoding="utf-8") as f:
             f.write(template)
-        print(f"[+] Created project configuration: {target_file}")
+        print(f"[+] Created project configuration (schema v2): {target_file}")
 
     # 2. Create default llm_config.json
     llm_config_file = os.path.join(project_dir, "llm_config.json")
     if os.path.exists(llm_config_file) and not args.force:
         print(f"[!] File already exists: {llm_config_file}. (Use --force to overwrite)")
     else:
-        llm_config_template = """{
-  "active_provider": "gemini",
-  "embedding_provider": "ollama",
-  "providers": {
-    "gemini": {
-      "chat_model": "gemini-2.5-flash",
-      "embedding_model": "gemini-embedding-2",
-      "api_key_param": "GEMINI_API_KEY",
-      "active": true
-    },
-    "openai": {
-      "chat_model": "gpt-4o-mini",
-      "embedding_model": "text-embedding-3-small",
-      "api_key_param": "OPENAI_API_KEY",
-      "active": true
-    },
-    "deepseek": {
-      "chat_model": "deepseek-chat",
-      "base_url": "https://api.deepseek.com",
-      "api_key_param": "deepseek_api_key",
-      "active": true
-    },
-    "anthropic": {
-      "chat_model": "claude-3-5-sonnet-20241022",
-      "api_key_param": "ANTHROPIC_API_KEY",
-      "active": true
-    },
-    "ollama": {
-      "chat_model": "llama3.1",
-      "embedding_model": "nomic-embed-text",
-      "base_url": "http://localhost:11434",
-      "active": false
-    }
-  }
-}
-"""
+        active_prov = cfg_spec.get("active_provider", "mcp")
+        llm_cfg = {
+            "active_provider": active_prov,
+            "enforce_mcp_only": active_prov == "mcp",
+            "embedding_provider": "ollama",
+            "providers": {
+                "mcp": {
+                    "description": "All LLM interactions are routed through the OKFGraph MCP Server",
+                    "active": active_prov == "mcp",
+                },
+                "ollama": {
+                    "chat_model": "llama3.1",
+                    "embedding_model": "nomic-embed-text",
+                    "base_url": "http://localhost:11434",
+                    "active": active_prov == "ollama",
+                },
+                "gemini": {
+                    "chat_model": "gemini-2.5-flash",
+                    "embedding_model": "gemini-embedding-2",
+                    "api_key_param": "GEMINI_API_KEY",
+                    "active": active_prov == "gemini",
+                },
+                "openai": {
+                    "chat_model": "gpt-4o-mini",
+                    "embedding_model": "text-embedding-3-small",
+                    "api_key_param": "OPENAI_API_KEY",
+                    "active": active_prov == "openai",
+                },
+                "deepseek": {
+                    "chat_model": "deepseek-chat",
+                    "base_url": "https://api.deepseek.com",
+                    "api_key_param": "deepseek_api_key",
+                    "active": active_prov == "deepseek",
+                },
+                "anthropic": {
+                    "chat_model": "claude-3-5-sonnet-20241022",
+                    "api_key_param": "ANTHROPIC_API_KEY",
+                    "active": active_prov == "anthropic",
+                },
+            },
+        }
         with open(llm_config_file, "w", encoding="utf-8") as f:
-            f.write(llm_config_template)
-        print(f"[+] Created default LLM configuration: {llm_config_file}")
+            json.dump(llm_cfg, f, indent=2)
+            f.write("\n")
+        print(f"[+] Created LLM configuration (active_provider={active_prov}): {llm_config_file}")
 
     # 3. Create starter .env / .env.example
     env_example_file = os.path.join(project_dir, ".env.example")
@@ -788,10 +1029,12 @@ def main(argv=None):
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 
     # init
-    p_init = subparsers.add_parser("init", help="Initialize a new project.yaml configuration")
+    p_init = subparsers.add_parser("init", help="Initialize a new schema-v2 project.yaml configuration (interactive wizard by default in TTY)")
     p_init.add_argument("--name", help="Name of the project")
     p_init.add_argument("--path", help="Path to save project.yaml (default: ./project.yaml)")
     p_init.add_argument("--force", action="store_true", help="Overwrite existing project.yaml")
+    p_init.add_argument("-y", "--yes", "--non-interactive", dest="yes", action="store_true", help="Skip interactive prompts and use smart defaults")
+    p_init.add_argument("-i", "--interactive", dest="interactive", action="store_true", help="Force interactive guided setup wizard")
 
     # migrate-config
     p_mig = subparsers.add_parser(
