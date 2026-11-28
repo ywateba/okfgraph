@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="OKFGraph icon">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="hubGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.55"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded squircle background -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bgGrad)" stroke="#334155" stroke-width="2"/>
+
+  <!-- Subtle outer hexagonal orbit connecting the 3 domain pillars -->
+  <polygon points="64,22 100,43 100,85 64,106 28,85 28,43" fill="none" stroke="url(#ringGrad)" stroke-width="2.2" stroke-linejoin="round"/>
+
+  <!-- Semantic edges from center hub to domain nodes -->
+  <g stroke-width="2.6" stroke-linecap="round">
+    <line x1="64" y1="64" x2="64" y2="26" stroke="#f59e0b" stroke-opacity="0.85"/>
+    <line x1="64" y1="64" x2="97" y2="83" stroke="#34d399" stroke-opacity="0.85"/>
+    <line x1="64" y1="64" x2="31" y2="83" stroke="#fb7185" stroke-opacity="0.85"/>
+    <!-- Secondary cross-domain links -->
+    <line x1="64" y1="64" x2="97" y2="45" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="3 4"/>
+    <line x1="64" y1="64" x2="31" y2="45" stroke="#a78bfa" stroke-opacity="0.45" stroke-dasharray="3 4"/>
+    <line x1="64" y1="64" x2="64" y2="102" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="3 4"/>
+  </g>
+
+  <!-- Secondary satellite nodes -->
+  <circle cx="97" cy="45" r="5.5" fill="#1e293b" stroke="#38bdf8" stroke-width="2.2"/>
+  <circle cx="31" cy="45" r="5.5" fill="#1e293b" stroke="#a78bfa" stroke-width="2.2"/>
+  <circle cx="64" cy="102" r="5.5" fill="#1e293b" stroke="#38bdf8" stroke-width="2.2"/>
+
+  <!-- 3 Primary Domain Nodes: Specs (Amber), Code AST (Emerald), Tickets (Rose) -->
+  <circle cx="64" cy="26" r="9.5" fill="#f59e0b" stroke="#0f172a" stroke-width="2.5"/>
+  <circle cx="97" cy="83" r="9.5" fill="#34d399" stroke="#0f172a" stroke-width="2.5"/>
+  <circle cx="31" cy="83" r="9.5" fill="#fb7185" stroke="#0f172a" stroke-width="2.5"/>
+
+  <!-- Central GraphRAG Hub -->
+  <circle cx="64" cy="64" r="15.5" fill="url(#hubGrad)" filter="url(#glow)" stroke="#e0f2fe" stroke-width="2"/>
+  <circle cx="64" cy="64" r="5.5" fill="#0f172a"/>
+</svg>

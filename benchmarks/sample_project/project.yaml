@@ -1,0 +1,39 @@
+$schema: "../../schemas/project.v2.json"
+schema_version: 2
+project_name: "FreshFlow Order & Inventory Benchmark"
+use_graphify: false
+
+tickets:
+  output_dir: "inputs/tickets"
+  scan_git_log: false
+  sources:
+    - name: main
+      type: file
+      enabled: true
+      options:
+        path: "tickets/issues.jsonl"
+        format: "jsonl"
+      key_pattern: "(?:INV|PRC|INFRA)-\\d+"
+
+inputs:
+  business:
+    business_docs_dir: "docs"
+    structuring_mode: "deterministic"
+    use_embeddings_for_structuring: false
+    business_context: "Fresh-food order allocation, cold-chain inventory, and pricing engine."
+  source_code:
+    repository_path: "src"
+    file_extensions: [".py"]
+    branches:
+      - name: "main"
+        description: "Primary benchmark branch"
+
+artifacts:
+  extracted_text_dir: "artifacts/extracted_text"
+  structured_json_dir: "artifacts/structured_json"
+  markdown_docs_dir: "artifacts/markdown_docs"
+  markdown_features_dir: "artifacts/markdown_features"
+  markdown_concepts_dir: "artifacts/markdown_concepts"
+  knowledge_base_json: "artifacts/knowledge_base.json"
+  knowledge_graph_json: "artifacts/knowledge_graph.json"
+  html_site_dir: "artifacts/html_site"

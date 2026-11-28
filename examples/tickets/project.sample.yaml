@@ -1,0 +1,38 @@
+project_name: "Sample File-Based Tickets Project"
+project_folder: "."
+
+tickets:
+  output_dir: "inputs/tickets"
+  sources:
+    - name: csv_export
+      type: file
+      options:
+        path: "examples/tickets/sample.csv"
+        format: csv
+        comment_separator: "||"
+      mapping:
+        status:
+          in_progress: ["In Dev"]
+        fields:
+          key: "Issue ID"
+          title: "Subject"
+          description: "Description"
+          type: "Tracker"
+          status: "Status"
+          assignee: "Assigned To"
+          components: "Component"
+          parent_key: "Parent task"
+          updated: "Updated"
+          comments: "Comments"
+
+    - name: jsonl_export
+      type: file
+      options:
+        path: "examples/tickets/sample.jsonl"
+        format: jsonl
+
+    - name: markdown_specs
+      type: file
+      options:
+        path: "examples/tickets/sample_md/*.md"
+        format: markdown

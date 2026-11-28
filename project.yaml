@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=./schemas/project.v2.json
+$schema: "./schemas/project.v2.json"
+schema_version: 2
+project_name: Sample Project
+project_folder: .
+use_graphify: true
+inputs:
+  business:
+    business_docs_dir: inputs/business_docs
+    business_context: Enterprise software and supply-chain planning platform.
+  source_code:
+    repository_path: ./src
+    file_extensions:
+    - .py
+    - .ts
+    - .js
+    branches:
+    - name: main
+      description: primary branch
+  documentation:
+    sources:
+    - README.md
+    - documentation/
+    sidepanel:
+      General:
+        title: General Architecture
+        priority: 0
+        description: General Architecture
+      KPIs:
+        title: KPIs
+        priority: 1
+        description: KPIs
+      Workflows:
+        title: Workflows
+        priority: 2
+        description: Core business workflows
+artifacts:
+  extracted_text_dir: artifacts/extracted_text
+  structured_json_dir: artifacts/structured_json
+  markdown_docs_dir: artifacts/markdown_docs
+  markdown_features_dir: artifacts/markdown_features
+  markdown_concepts_dir: artifacts/markdown_concepts
+  knowledge_base_json: artifacts/knowledge_base.json
+  knowledge_graph_json: artifacts/knowledge_graph_nodes_edges.json
+  html_site_dir: artifacts/htmldoc
+export:
+  version: 1.0.0
+  html_dir: artifacts/exported_html
+  docx_dir: artifacts/exported_docx
+  docx_master_title: Project Knowledge Base & Architecture Manual
+  theme: modern-dark
+  include_search: true
+tickets:
+  output_dir: inputs/tickets
+  scan_git_log: false
+  sources:
+  - name: main
+    type: jira
+    enabled: true
+    options:
+      url: https://subdomain.atlassian.net
+      project_key: FP
+      deployment: cloud
+    auth:
+      email: ${JIRA_EMAIL}
+      token: ${JIRA_API_TOKEN}
+    key_pattern: FP-\d+

@@ -1,0 +1,4 @@
+Issue ID,Subject,Description,Tracker,Status,Priority,Assigned To,Component,Parent task,Updated,Comments
+TCK-100,Supply Chain Planning Epic,Master epic for supply chain capacity planning.,Epic,In Progress,High,Elena Rossi,Supply Chain,,2025-02-01T09:00:00Z,
+TCK-101,Safety Stock Fair Share,Implement fair share distribution when stock is below target.,Story,Closed,High,Marco Bianchi,Fair Share,TCK-100,2025-02-10T14:30:00Z,"Verified formula in GetSafetyStockFairShare||Approved by business team"
+TCK-102,Yield Rounding Precision,Fix rounding discrepancy on processing lines.,Bug,In Dev,Medium,Luca Verdi,Processing,TCK-100,2025-02-12T11:15:00Z,Reproduced on staging dataset v4

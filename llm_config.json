@@ -1,0 +1,42 @@
+{
+  "active_provider": "mcp",
+  "enforce_mcp_only": true,
+  "embedding_provider": "ollama",
+  "providers": {
+    "mcp": {
+      "description": "All LLM interactions (graph creation, structuring, and querying) are routed through the OKFGraph MCP Server",
+      "active": true
+    },
+    "gemini": {
+      "chat_model": "gemini-3.5-flash",
+      "embedding_model": "gemini-embedding-2",
+      "api_key_param": "GEMINI_API_KEY",
+      "active": true
+    },
+    "openai": {
+      "chat_model": "gpt-4o-mini",
+      "embedding_model": "text-embedding-3-small",
+      "api_key_param": "OPENAI_API_KEY",
+      "active": true
+    },
+    "deepseek": {
+      "chat_model": "deepseek-v4-flash",
+      "base_url": "https://api.deepseek.com",
+      "api_key_param": "deepseek_api_key",
+      "active": true
+    },
+    "deepseek-pro": {
+      "chat_model": "deepseek-v4-pro",
+      "base_url": "https://api.deepseek.com",
+      "api_key_param": "deepseek_api_key",
+      "active": true
+    },
+    "ollama": {
+      "chat_model": "llama3.1",
+      "embedding_model": "nomic-embed-text",
+      "base_url": "http://localhost:11434",
+      "active": false
+    }
+  }
+}
+

@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environment - DO NOT include in zip/git.
+venv/
+.venv/
+env/
+
+# API Keys, secrets & config backups - NEVER commit these
+.env
+.env.*
+**/*.env
+**/*.env.*
+!.env.example
+!**/.env.example
+!.env.sample
+!**/.env.sample
+token
+*.token
+*.pem
+*.key
+*.pfx
+*.p12
+*.bak
+
+# Node / tree-sitter build dependencies
+node_modules/
+**/node_modules/
+
+# Synced tickets, remote document caches & state files
+inputs/tickets/
+inputs/business_docs/_remote/
+**/_remote/
+**/.sync_state.json
+**/*.remote_meta.json
+benchmarks/sample_project/artifacts/
+benchmarks/sample_project/inputs/
+benchmarks/external/
+
+# Generated artifacts & project outputs
+artifacts/
+final_docs/
+projects/*/outputs/
+projects/*/inputs/
+
+# OS/Editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

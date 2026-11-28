@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "okfgraph": {
+      "command": "python",
+      "args": [
+        "-m",
+        "okfgraph.query.mcp_server",
+        "--project",
+        "project.yaml"
+      ],
+      "env": {
+        "OKFGRAPH_MCP_ONLY": "true",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}
+

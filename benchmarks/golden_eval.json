@@ -1,0 +1,122 @@
+{
+  "dataset": "FreshFlow Order & Inventory Benchmark",
+  "version": "1.0",
+  "queries": [
+    {
+      "id": "Q01",
+      "category": "exact_lookup",
+      "query": "INV-101",
+      "expected_targets": [
+        {"domain": "ticket", "match": "INV-101"},
+        {"domain": "code", "match": "compute_safety_stock"}
+      ]
+    },
+    {
+      "id": "Q02",
+      "category": "exact_lookup",
+      "query": "ColdChainValidator check_shelf_life",
+      "expected_targets": [
+        {"domain": "code", "match": "ColdChainValidator"},
+        {"domain": "code", "match": "check_shelf_life"}
+      ]
+    },
+    {
+      "id": "Q03",
+      "category": "exact_lookup",
+      "query": "PricingEngine calculate_final_price",
+      "expected_targets": [
+        {"domain": "code", "match": "PricingEngine"},
+        {"domain": "code", "match": "calculate_final_price"}
+      ]
+    },
+    {
+      "id": "Q04",
+      "category": "multi_hop_traceability",
+      "query": "Which method enforces the 3-day SafetyStock rule and which ticket introduced it?",
+      "expected_targets": [
+        {"domain": "rule", "match": "safety"},
+        {"domain": "ticket", "match": "INV-101"},
+        {"domain": "code", "match": "compute_safety_stock"}
+      ]
+    },
+    {
+      "id": "Q05",
+      "category": "multi_hop_traceability",
+      "query": "How does the system enforce the 48-hour cold-chain shelf life quarantine requirement?",
+      "expected_targets": [
+        {"domain": "rule", "match": "48 hours"},
+        {"domain": "ticket", "match": "INV-102"},
+        {"domain": "code", "match": "check_shelf_life"}
+      ]
+    },
+    {
+      "id": "Q06",
+      "category": "multi_hop_traceability",
+      "query": "How are Tier-1 customers prioritized during inventory shortage and which ticket tracks it?",
+      "expected_targets": [
+        {"domain": "rule", "match": "Tier-1"},
+        {"domain": "ticket", "match": "INV-103"},
+        {"domain": "code", "match": "allocate_orders"}
+      ]
+    },
+    {
+      "id": "Q07",
+      "category": "multi_hop_traceability",
+      "query": "Where is the 12% minimum gross margin floor enforced in code and which ticket requires it?",
+      "expected_targets": [
+        {"domain": "rule", "match": "12%"},
+        {"domain": "ticket", "match": "PRC-201"},
+        {"domain": "code", "match": "calculate_final_price"}
+      ]
+    },
+    {
+      "id": "Q08",
+      "category": "multi_hop_traceability",
+      "query": "How does pricing prevent promo code stacking with volume discounts?",
+      "expected_targets": [
+        {"domain": "rule", "match": "stack"},
+        {"domain": "ticket", "match": "PRC-202"},
+        {"domain": "code", "match": "apply_discounts"}
+      ]
+    },
+    {
+      "id": "Q09",
+      "category": "impact_analysis",
+      "query": "What upstream order processing or allocation methods are impacted if ColdChainValidator.check_shelf_life changes?",
+      "expected_targets": [
+        {"domain": "code", "match": "check_shelf_life"},
+        {"domain": "code", "match": "get_dispatchable_stock"},
+        {"domain": "code", "match": "allocate_orders"}
+      ]
+    },
+    {
+      "id": "Q10",
+      "category": "impact_analysis",
+      "query": "What happens in OrderService when FairShareAllocator enters shortage rationing mode?",
+      "expected_targets": [
+        {"domain": "code", "match": "process_order"},
+        {"domain": "code", "match": "emit_shortage_telemetry"},
+        {"domain": "ticket", "match": "INFRA-42"}
+      ]
+    },
+    {
+      "id": "Q11",
+      "category": "impact_analysis",
+      "query": "If PricingEngine.apply_discounts changes, which pricing and order methods are affected?",
+      "expected_targets": [
+        {"domain": "code", "match": "apply_discounts"},
+        {"domain": "code", "match": "calculate_final_price"},
+        {"domain": "code", "match": "process_order"}
+      ]
+    },
+    {
+      "id": "Q12",
+      "category": "temporal_conflict",
+      "query": "What is the current updated SafetyStock days policy (2 days vs 3 days)?",
+      "expected_targets": [
+        {"domain": "rule", "match": "3 days"},
+        {"domain": "ticket", "match": "INV-101"}
+      ]
+    }
+  ]
+}

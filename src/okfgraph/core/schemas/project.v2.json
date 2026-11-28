@@ -1,0 +1,277 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://okfgraph.dev/schemas/v2/project.json",
+  "title": "OKFGraph Project Configuration Schema v2",
+  "description": "Validation and IDE autocompletion schema for OKFGraph project.yaml files.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project_name"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL to the JSON schema for IDE validation and autocompletion."
+    },
+    "schema_version": {
+      "type": "integer",
+      "enum": [2],
+      "description": "Project configuration schema version (2 for current)."
+    },
+    "project_name": {
+      "type": "string",
+      "description": "Human-readable name of the project or application."
+    },
+    "project_folder": {
+      "type": "string",
+      "default": ".",
+      "description": "Base directory for relative paths (defaults to the directory containing project.yaml)."
+    },
+    "base_url": {
+      "type": "string",
+      "description": "Canonical base URL for tickets and documentation links."
+    },
+    "use_graphify": {
+      "type": "boolean",
+      "default": true,
+      "description": "Enable deterministic Graphify AST extraction for standard languages."
+    },
+    "tickets": {
+      "type": "object",
+      "description": "Pluggable ticket system connector configuration.",
+      "properties": {
+        "output_dir": {
+          "type": "string",
+          "default": "inputs/tickets",
+          "description": "Directory where normalized canonical ticket JSON files are stored."
+        },
+        "scan_git_log": {
+          "type": "boolean",
+          "default": false,
+          "description": "Scan git commit history to link tickets to code files automatically."
+        },
+        "sources": {
+          "type": "array",
+          "description": "List of configured ticket sources.",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Unique identifier for this ticket source (e.g. 'main', 'github_issues')."
+              },
+              "type": {
+                "type": "string",
+                "enum": ["jira", "github", "gitlab", "azure_devops", "file", "python"],
+                "description": "Type of ticket connector."
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "description": "Whether this ticket source is active during synchronization."
+              },
+              "key_pattern": {
+                "type": "string",
+                "description": "Regex pattern used to match ticket identifiers (e.g. 'FP-\\\\d+' or '#\\\\d+')."
+              },
+              "extra_tickets": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Pinned cross-project ticket keys to always fetch alongside this source (e.g. ['PROJ2-123'])."
+              },
+              "follow_links": {
+                "type": "boolean",
+                "default": false,
+                "description": "Automatically fetch referenced/linked cross-project tickets missing from TicketStore."
+              },
+              "follow_links_depth": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1,
+                "description": "Maximum link-following hop depth when follow_links is enabled."
+              },
+              "allowed_external_projects": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Optional allowlist of external project prefixes/repos when following cross-project links."
+              },
+              "options": {
+                "type": "object",
+                "description": "Connector-specific options (url, project_key, repo, path, format, allow_insecure_http, allow_private_ips, etc.)."
+              },
+              "auth": {
+                "type": "object",
+                "description": "Authentication credentials (email, token, PAT) interpolated via ${ENV_VAR}."
+              },
+              "mapping": {
+                "type": "object",
+                "description": "Custom field and status mappings.",
+                "properties": {
+                  "status": {
+                    "type": "object",
+                    "description": "Map canonical status ('done', 'in_progress', 'todo') to list of raw status names."
+                  },
+                  "type": {
+                    "type": "object",
+                    "description": "Map canonical type ('story', 'bug', 'epic', 'task') to list of raw type names."
+                  },
+                  "fields": {
+                    "type": "object",
+                    "description": "Map canonical ticket fields to raw columns or dot-paths."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "description": "Input sources for business specifications, source code, and documentation.",
+      "properties": {
+        "business": {
+          "type": "object",
+          "properties": {
+            "business_docs_dir": {
+              "type": "string",
+              "description": "Directory containing functional business documents (.docx, .pptx, .txt)."
+            },
+            "business_context": {
+              "type": "string",
+              "description": "Domain context prompt given to LLMs when structuring business specifications."
+            },
+            "remote_cache_dir": {
+              "type": "string",
+              "description": "Optional local cache directory for synced remote documents (defaults to <business_docs_dir>/_remote)."
+            },
+            "sources": {
+              "type": "array",
+              "description": "Plug-and-play remote document connector sources (Google Drive, OneDrive/SharePoint, Confluence, HTTP, custom Python).",
+              "items": {
+                "type": "object",
+                "required": ["name", "type"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "type": {
+                    "type": "string",
+                    "enum": ["google_drive", "gdrive", "onedrive", "sharepoint", "confluence", "http", "https", "python"]
+                  },
+                  "enabled": { "type": "boolean", "default": true },
+                  "options": {
+                    "type": "object",
+                    "description": "Connector options including folder_id/site_id/space_key/urls and security controls (max_file_size_mb, allow_insecure_http, allow_private_ips)."
+                  },
+                  "auth": { "type": "object" }
+                }
+              }
+            },
+            "structuring_mode": {
+              "type": "string",
+              "enum": ["llm", "deterministic", "hybrid"],
+              "default": "llm",
+              "description": "How business documents are structured: 'llm' (generative LLM), 'deterministic' (LLM-free native DOCX/PPTX/TXT parsing), or 'hybrid' (deterministic + LLM enrichment with fallback)."
+            },
+            "use_embeddings_for_structuring": {
+              "type": "boolean",
+              "default": true,
+              "description": "In deterministic/hybrid mode, use the configured local embedding model to categorize rules and rank summary sentences."
+            }
+          }
+        },
+        "source_code": {
+          "type": "object",
+          "properties": {
+            "repository_path": {
+              "type": "string",
+              "description": "Path to the target source code repository."
+            },
+            "file_extensions": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "File extensions to include in code extraction (e.g. ['.js', '.ts', '.qbl'])."
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "documentation": {
+          "description": "List of documentation file paths or structured configuration with sidepanel groups.",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "folder": {
+                  "type": "string",
+                  "description": "Folder containing generated documentation markdown files."
+                },
+                "sources": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "sidepanel": {
+                  "type": "object",
+                  "description": "Category groups displayed in the HTML portal sidepanel.",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "title": { "type": "string" },
+                      "priority": { "type": "integer" },
+                      "description": { "type": "string" }
+                    },
+                    "required": ["title"]
+                  }
+                },
+                "wiki": {
+                  "type": "object"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "description": "Destination directories for extracted text, structured JSON, and graphs.",
+      "properties": {
+        "extracted_text_dir": { "type": "string", "default": "artifacts/extracted_text" },
+        "extracted_code_dir": { "type": "string", "default": "artifacts/extracted_code" },
+        "graphify_output_dir": { "type": "string", "default": "artifacts/graphify-out" },
+        "structured_json_dir": { "type": "string", "default": "artifacts/structured_json" },
+        "markdown_docs_dir": { "type": "string", "default": "artifacts/markdown_docs" },
+        "markdown_features_dir": { "type": "string", "default": "artifacts/markdown_features" },
+        "markdown_concepts_dir": { "type": "string", "default": "artifacts/markdown_concepts" },
+        "knowledge_base_json": { "type": "string", "default": "artifacts/knowledge_base.json" },
+        "knowledge_graph_json": { "type": "string", "default": "artifacts/knowledge_graph.json" },
+        "html_site_dir": { "type": "string", "default": "artifacts/html_site" }
+      }
+    },
+    "export": {
+      "type": "object",
+      "description": "Export settings for generating offline HTML and Word (.docx) documentation manuals.",
+      "properties": {
+        "version": { "type": "string", "default": "1.0.0" },
+        "html_dir": { "type": "string", "default": "artifacts/exported_html" },
+        "docx_dir": { "type": "string", "default": "artifacts/exported_docx" },
+        "docx_master_title": { "type": "string" },
+        "theme": { "type": "string", "default": "modern-dark" },
+        "include_search": { "type": "boolean", "default": true }
+      }
+    }
+  }
+}
+
