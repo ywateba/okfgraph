@@ -301,7 +301,9 @@ okfgraph mcp --project project.yaml --transport sse --port 8765 --read-only
 
 ## Plugin Architecture
 
-OKFGraph is a generic core extensible via **4 standard Python entry-point groups** — install any plugin package alongside `okfgraph` with zero core edits. See **[docs/plugin_architecture.md](docs/plugin_architecture.md)** for full contracts and templates.
+OKFGraph is a generic core extensible via **4 standard Python entry-point groups** — install any plugin package alongside `okfgraph` with zero core edits.
+
+> **Want to build your own plugin?** Follow the step-by-step guide (package layout, `pyproject.toml`, `CodeExtractor`, MCP tools, security & verification): **[Plugin Authoring & Architecture Guide → `docs/plugin_architecture.md`](docs/plugin_architecture.md)**.
 
 | Entry-Point Group | Base Contract | What It Extends |
 |---|---|---|
