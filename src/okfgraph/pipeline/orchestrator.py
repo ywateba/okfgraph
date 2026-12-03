@@ -100,26 +100,19 @@ def main():
                 code_graph = extractor.extract(cfg.source_code_repo, cfg)
                 out_file = cfg.knowledge_graph_json
                 os.makedirs(os.path.dirname(os.path.abspath(out_file)), exist_ok=True)
+                from okfgraph.ingestion.code.merge import merge_code_graph
+
                 existing = {"metadata": {}, "nodes": [], "edges": []}
                 if os.path.exists(out_file):
                     with open(out_file, "r", encoding="utf-8") as f:
                         existing = json.load(f)
-                existing_ids = {n.get("id") for n in existing.get("nodes", [])}
-                for n in code_graph.get("nodes", []):
-                    if n.get("id") and n["id"] not in existing_ids:
-                        existing.setdefault("nodes", []).append(n)
-                        existing_ids.add(n["id"])
-                existing_edges = {
-                    (e.get("source"), e.get("target"), e.get("type", e.get("relationship", "related_to")))
-                    for e in existing.get("edges", [])
-                }
-                for e in code_graph.get("edges", []):
-                    key = (e.get("source"), e.get("target"), e.get("type", e.get("relationship", "related_to")))
-                    if key not in existing_edges:
-                        existing.setdefault("edges", []).append(e)
-                        existing_edges.add(key)
+                merged, stats = merge_code_graph(existing, code_graph)
+                print(
+                    f"[*] Code layer: {stats['code_nodes_total']} nodes "
+                    f"(+{stats['code_nodes_added']} new, -{stats['code_nodes_removed']} stale)"
+                )
                 with open(out_file, "w", encoding="utf-8") as f:
-                    json.dump(existing, f, indent=2)
+                    json.dump(merged, f, indent=2)
 
             # Phase 5C: Link Business Rules & Entities to Code Components
             run_script([python_exe, "-m", "okfgraph.graph.linker"] + project_arg)

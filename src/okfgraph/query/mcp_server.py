@@ -1029,6 +1029,8 @@ def extract_code_ast(
                 "knowledge_graph_json": out_file,
             }
 
+        from okfgraph.ingestion.code.merge import merge_code_graph
+
         code_graph = extractor.extract(cfg.source_code_repo, cfg)
         if os.path.exists(out_file):
             with open(out_file, "r", encoding="utf-8") as f:
@@ -1036,37 +1038,16 @@ def extract_code_ast(
         else:
             existing = {"metadata": {}, "nodes": [], "edges": []}
 
-        existing_nodes = {n["id"]: n for n in existing.get("nodes", []) if "id" in n}
-        added_nodes = 0
-        for n in code_graph.get("nodes", []):
-            nid = n.get("id")
-            if nid and nid not in existing_nodes:
-                existing.setdefault("nodes", []).append(n)
-                existing_nodes[nid] = n
-                added_nodes += 1
-
-        existing_edges = {
-            (e.get("source"), e.get("target"), e.get("relationship", e.get("type", "related_to")))
-            for e in existing.get("edges", [])
-        }
-        added_edges = 0
-        for e in code_graph.get("edges", []):
-            key = (e.get("source"), e.get("target"), e.get("relationship", e.get("type", "related_to")))
-            if key not in existing_edges:
-                existing.setdefault("edges", []).append(e)
-                existing_edges.add(key)
-                added_edges += 1
-
+        merged, stats = merge_code_graph(existing, code_graph)
         with open(out_file, "w", encoding="utf-8") as f:
-            json.dump(existing, f, indent=2)
+            json.dump(merged, f, indent=2)
 
         init_graph(cfg.project_yaml_path if hasattr(cfg, "project_yaml_path") else project_path)
         return {
             "extractor": extractor.name,
             "code_nodes_extracted": len(code_graph.get("nodes", [])),
             "code_edges_extracted": len(code_graph.get("edges", [])),
-            "new_nodes_merged": added_nodes,
-            "new_edges_merged": added_edges,
+            **stats,
             "knowledge_graph_json": out_file,
         }
     except Exception as e:

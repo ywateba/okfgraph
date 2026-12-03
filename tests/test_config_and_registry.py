@@ -12,6 +12,17 @@ from okfgraph.tickets.registry import (
 )
 
 
+def test_relative_project_folder_resolves_against_yaml_dir(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "project.yaml").write_text('project_name: "Demo"\nproject_folder: "."\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    cfg = ProjectConfig(str(project / "project.yaml"))
+    assert cfg.project_folder == str(project)
+    assert cfg.knowledge_graph_json.startswith(str(project))
+
+
 def test_config_interpolation_and_new_tickets_block(tmp_path):
     (tmp_path / ".env").write_text("MY_TOKEN=secret123\n", encoding="utf-8")
     yaml_content = """
