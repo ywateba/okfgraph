@@ -456,6 +456,9 @@ def find_path(source_id: str, target_id: str, max_depth: int = 5) -> Dict[str, A
     }
 
 
+_CALL_LABELS = {"calls": ("calls", "called_by"), "uses_attribute": ("uses", "used_by")}
+
+
 @server.tool()
 def trace_call_hierarchy(
     symbol: str,
@@ -477,10 +480,10 @@ def trace_call_hierarchy(
     if symbol in G:
         start_node = symbol
     else:
-        # Search by name
-        sym_lower = symbol.lower()
+        # Search by name; a trailing "()" is optional
+        sym_lower = symbol.lower().removesuffix("()")
         for nid, data in G.nodes(data=True):
-            if str(data.get("name", "")).lower() == sym_lower:
+            if str(data.get("name", "")).lower().removesuffix("()") == sym_lower:
                 start_node = nid
                 break
 
@@ -499,11 +502,12 @@ def trace_call_hierarchy(
 
         for u, v, data in edges:
             target = v if direction == "downstream" else u
-            if data.get("relationship") == "calls":
+            relationship = data.get("relationship")
+            if relationship in _CALL_LABELS:
                 t_data = G.nodes.get(target, {})
                 t_name = t_data.get("name", target)
                 t_type = t_data.get("type", "Method")
-                rel_label = "calls" if direction == "downstream" else "called_by"
+                rel_label = _CALL_LABELS[relationship][0 if direction == "downstream" else 1]
                 lines.append(f"{prefix}|-- {rel_label}: [{t_type}] {t_name}")
                 structured_tree.append({
                     "depth": depth,
@@ -516,7 +520,7 @@ def trace_call_hierarchy(
 
     root_data = G.nodes.get(start_node, {})
     lines.append(f"[{root_data.get('type', 'Method')}] {root_data.get('name', start_node)}")
-    dfs(start_node, 1, set())
+    dfs(start_node, 1, set(), "    ")
 
     return {
         "symbol": root_data.get("name", start_node),
