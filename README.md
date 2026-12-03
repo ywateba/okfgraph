@@ -213,6 +213,13 @@ tickets:
       auth:
         token: "${GITHUB_TOKEN}"
 
+linking:                            # optional; defaults shown
+  max_links_per_node: 8             # name-matched code links kept per rule/concept/ticket
+  min_score: 0.5
+  scan_code_text: true              # find ticket keys in source comments
+  max_commits: 5000                 # per branch, when tickets.scan_git_log is true
+  max_commit_files: 50              # larger commits link to tickets but not to files
+
 inputs:
   source_code:
     repository_path: "./src"

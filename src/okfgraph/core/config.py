@@ -370,6 +370,14 @@ class ProjectConfig:
         self.file_extensions = source_code_inputs.get("file_extensions", [])
         self.source_code_branches = source_code_inputs.get("branches", [])
 
+        # Cross-domain linking (graph/linker.py)
+        linking_cfg = self.data.get("linking") or {}
+        self.linking_max_links_per_node: int = int(linking_cfg.get("max_links_per_node", 8))
+        self.linking_min_score: float = float(linking_cfg.get("min_score", 0.5))
+        self.linking_scan_code_text: bool = bool(linking_cfg.get("scan_code_text", True))
+        self.linking_max_commits: int = int(linking_cfg.get("max_commits", 5000))
+        self.linking_max_commit_files: int = int(linking_cfg.get("max_commit_files", 50))
+
         # Inputs -> User Stories (legacy Jira paths)
         user_stories_inputs = inputs.get("user_stories", {}) or {}
         self.jira_tasks_dir = self._resolve(user_stories_inputs.get("tasks_dir"))
