@@ -1,5 +1,32 @@
+from types import SimpleNamespace
+
 from okfgraph.core.config import ProjectConfig
 from okfgraph.graph.linker import link_business_to_code, parse_git_log_output
+
+
+def _cfg(**overrides):
+    base = dict(
+        ticket_sources=[SimpleNamespace(name="main", type="jira", enabled=True, key_pattern=r"FP-\d+")],
+        tickets_scan_git_log=False,
+        source_code_repo=None,
+        linking_max_links_per_node=8,
+        linking_min_score=0.5,
+        linking_scan_code_text=True,
+        linking_max_commit_files=50,
+    )
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def _ticket(key, title, description=""):
+    return {
+        "id": f"ticket:main:{key}",
+        "type": "Ticket",
+        "name": f"{key} {title}",
+        "ticket_key": key,
+        "source": "main",
+        "description": description,
+    }
 
 
 def test_linker_ticket_keys_in_code_and_fake_git_log(tmp_path):
@@ -85,3 +112,97 @@ tickets:
     # Commit node linked to both FP-101 and #42:
     assert ("commit:abcdef12", "ticket:main:FP-101", "implements") in edge_set
     assert ("commit:abcdef12", "ticket:gh:#42", "implements") in edge_set
+
+
+def test_linker_replaces_previous_output_and_keeps_jira_links(tmp_path):
+    graph = {
+        "nodes": [
+            _ticket("FP-1", "Fair share weight"),
+            _ticket("FP-2", "Other"),
+            {"id": "CodeClass Scenario", "type": "CodeClass", "name": "Scenario"},
+            {"id": "commit:deadbeef", "type": "Commit", "name": "old"},
+        ],
+        "edges": [
+            {"source": "ticket:main:FP-1", "target": "CodeClass Scenario", "relationship": "modeled_by"},
+            {"source": "commit:deadbeef", "target": "ticket:main:FP-1", "relationship": "implements"},
+            {"source": "ticket:main:FP-1", "target": "ticket:main:FP-2", "relationship": "implements"},
+        ],
+    }
+    first, _ = link_business_to_code(graph, cfg=_cfg())
+    edges_after_first = sorted((e["source"], e["target"], e["relationship"]) for e in first["edges"])
+    second, _ = link_business_to_code(first, cfg=_cfg())
+    edges_after_second = sorted((e["source"], e["target"], e["relationship"]) for e in second["edges"])
+
+    assert edges_after_first == edges_after_second
+    assert ("ticket:main:FP-1", "ticket:main:FP-2", "implements") in edges_after_second
+    assert ("ticket:main:FP-1", "CodeClass Scenario", "modeled_by") not in edges_after_second
+    assert "commit:deadbeef" not in {n["id"] for n in second["nodes"]}
+
+
+def test_commit_files_match_repo_relative_paths_and_skip_ambiguous_basenames(tmp_path):
+    repo = tmp_path / "model"
+    a = repo / "BL" / "Type_A" / "Method_CalcWeight.qbl"
+    b = repo / "BL" / "Type_B" / "Method_CalcWeight.qbl"
+    c = repo / "BL" / "Type_B" / "Method_SetBounds.qbl"
+    for p in (a, b, c):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("Quintiq file version 2.0\n", encoding="utf-8")
+    graph = {
+        "nodes": [
+            _ticket("FP-7", "Decay size"),
+            {"id": "m:a", "type": "CodeFunction", "name": "A.CalcWeight()", "filepath": str(a)},
+            {"id": "m:b", "type": "CodeFunction", "name": "B.CalcWeight()", "filepath": str(b)},
+            {"id": "m:c", "type": "CodeMethod", "name": "B.SetBounds()", "filepath": str(c)},
+        ],
+        "edges": [],
+    }
+    commits = [
+        {"sha": "1111111111", "subject": "FP-7 decay", "body": "", "files": ["BL/Type_A/Method_CalcWeight.qbl"]},
+        {"sha": "2222222222", "subject": "FP-7 bounds", "body": "", "files": ["other/Method_CalcWeight.qbl", "x/Method_SetBounds.qbl"]},
+    ]
+    updated, _ = link_business_to_code(graph, cfg=_cfg(source_code_repo=str(repo)), git_commits=commits)
+    linked = {e["source"] for e in updated["edges"] if e["target"] == "ticket:main:FP-7" and e["source"].startswith("m:")}
+    assert linked == {"m:a", "m:c"}
+    edge = next(e for e in updated["edges"] if e["source"] == "m:a")
+    assert edge["origin"] == "linker"
+    assert edge["evidence"] == ["commit:11111111"]
+    assert edge["confidence"] == 0.9
+
+
+def test_source_file_ticket_keys_and_document_citations(tmp_path):
+    qbl = tmp_path / "Function_CalcWeight.qbl"
+    qbl.write_text("TextBody: [* // TVK2 20261102 - FP-3105 only the first x periods *]", encoding="utf-8")
+    graph = {
+        "nodes": [
+            _ticket("FP-3105", "Period decay size"),
+            {"id": "f:calc", "type": "CodeFunction", "name": "RangeInPriorityInPeriod.CalcWeight()", "filepath": str(qbl)},
+            {"id": "rule:1", "type": "BusinessRule", "name": "Decay", "description": "Introduced by FP-3105."},
+        ],
+        "edges": [],
+    }
+    updated, _ = link_business_to_code(graph, cfg=_cfg())
+    edges = {(e["source"], e["target"], e["relationship"]): e for e in updated["edges"]}
+    assert edges[("f:calc", "ticket:main:FP-3105", "implements")]["evidence"] == ["code_text"]
+    assert ("rule:1", "ticket:main:FP-3105", "references_ticket") in edges
+
+    no_scan, _ = link_business_to_code(
+        {"nodes": graph["nodes"], "edges": []}, cfg=_cfg(linking_scan_code_text=False)
+    )
+    assert not any(e["source"] == "f:calc" for e in no_scan["edges"])
+
+
+def test_name_matching_is_capped_and_prefers_rare_tokens():
+    code = [{"id": f"m:{i}", "type": "CodeMethod", "name": f"Plan{i}Quantity{i}Scenario()"} for i in range(30)]
+    code += [
+        {"id": "m:fair", "type": "CodeMethod", "name": "SetLowerBoundOnFairShareSafetyStock()"},
+        {"id": "c:scenario", "type": "CodeClass", "name": "Scenario"},
+    ]
+    code += [{"id": f"m:s{i}", "type": "CodeMethod", "name": f"Scenario{i}Helper()"} for i in range(40)]
+    ticket = _ticket("FP-9", "Fair share safety stock lower bound", "Check the Scenario and SetLowerBoundOnFairShareSafetyStock.")
+    graph = {"nodes": [ticket] + code, "edges": []}
+
+    updated, _ = link_business_to_code(graph, cfg=_cfg(linking_max_links_per_node=3))
+    targets = [e for e in updated["edges"] if e["source"] == "ticket:main:FP-9"]
+    assert len(targets) <= 3
+    assert targets and max(targets, key=lambda e: e["confidence"])["target"] == "m:fair"
+    assert all(0 < e["confidence"] <= 0.8 for e in targets)

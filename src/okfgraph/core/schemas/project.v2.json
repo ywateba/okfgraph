@@ -127,6 +127,37 @@
         }
       }
     },
+    "linking": {
+      "type": "object",
+      "description": "Cross-domain linking of business rules, concepts and tickets to code and commits.",
+      "properties": {
+        "max_links_per_node": {
+          "type": "integer",
+          "default": 8,
+          "description": "Maximum name-matched code links kept per business or ticket node."
+        },
+        "min_score": {
+          "type": "number",
+          "default": 0.5,
+          "description": "Minimum name-match score (token rarity weighted) before hub dampening."
+        },
+        "scan_code_text": {
+          "type": "boolean",
+          "default": true,
+          "description": "Read source files of code nodes to find ticket keys in comments."
+        },
+        "max_commits": {
+          "type": "integer",
+          "default": 5000,
+          "description": "Maximum commits read per branch when tickets.scan_git_log is enabled."
+        },
+        "max_commit_files": {
+          "type": "integer",
+          "default": 50,
+          "description": "Commits touching more files than this link to their tickets but not to code files."
+        }
+      }
+    },
     "inputs": {
       "type": "object",
       "description": "Input sources for business specifications, source code, and documentation.",

@@ -253,7 +253,7 @@ tickets:
 
 ### [x] T10. Ticket ↔ code linking — `graph/linker.py`
 - Build a combined regex from each source's `key_pattern` (fallback to connector default; Jira default `[A-Z][A-Z0-9]+-\d+`, GitHub `#\d+` **only** when prefixed by repo-qualified context or in commit messages, to avoid false positives).
-- Scan: code node descriptions / docstrings / source comments available in the knowledge graph, and (optional, `tickets.scan_git_log: true`) `git log --format=%H%x1f%s%x1f%b` of `inputs.source_code.repository_path` for each configured branch → edges `implements` (code file/class/method node → ticket) and `commit:<sha>` nodes if commits are scanned.
+- Scan: code node descriptions / docstrings / source comments available in the knowledge graph, and (optional, `tickets.scan_git_log: true`) `git log --format=%H%x1f%s%x1f%b` of `inputs.source_code.repository_path` for each configured branch → edges `implements` (code file/class/method node → ticket) and `commit:<sha>` nodes if commits are scanned. Touched files match code nodes by repository-relative path (file names only when unique). Every linker edge carries `origin: linker`, `confidence` and `evidence`, and re-running the linker replaces its previous output.
 - Only link keys that exist in the store.
 
 **Acceptance:** tests with a small synthetic graph + fake git log output.

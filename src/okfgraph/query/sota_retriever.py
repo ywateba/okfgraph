@@ -34,6 +34,7 @@ SEMANTIC_EDGE_WEIGHTS: dict[str, float] = {
     "applies_to": 2.4,
     "mentions_entity": 2.3,
     "references_concept": 2.2,
+    "references_ticket": 2.2,
     "blocks": 2.2,
     "child_of": 2.0,
     "has_subtask": 2.0,

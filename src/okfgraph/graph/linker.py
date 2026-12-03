@@ -1,54 +1,74 @@
 """
-link_business_to_code.py
-Cross-domain semantic linker that connects business requirements (BusinessRule, Entity, Concept, Ticket)
-to code components (CodeClass, CodeMethod, CodeFunction, CodeFile) and Git commits.
+Cross-domain linker connecting business knowledge (BusinessRule, Entity, Concept, Feature, Ticket)
+to code components and git commits.
+
+Links are produced in decreasing order of confidence:
+1. Explicit evidence: ticket keys in commit messages (linked to the files each commit touched),
+   ticket keys in code text or source files, and ticket keys cited by business documents.
+2. Name matching: business text vs code identifiers, scored by token rarity (IDF) and capped
+   to the best `max_links_per_node` candidates per business node.
+
+Every edge the linker writes carries `origin="linker"`, a `confidence` in [0, 1] and an `evidence`
+list. Re-running the linker replaces its previous output instead of accumulating it.
 """
 
+import argparse
+import json
+import math
 import os
 import re
-import json
 import shutil
 import subprocess
-import argparse
+from collections import defaultdict
 from typing import Any
 
 from okfgraph.core.config import ProjectConfig, load_config
 from okfgraph.tickets.registry import list_connectors
 from okfgraph.tickets.store import open_store
 
+LINKER_ORIGIN = "linker"
+BUSINESS_TYPES = {"BusinessRule", "Entity", "Concept", "Feature", "Ticket"}
+DOCUMENT_TYPES = BUSINESS_TYPES - {"Ticket"}
+NAME_MATCH_TYPES = {"CodeClass", "CodeMethod", "CodeFunction", "CodeFile"}
+LINK_RELATIONSHIPS = {"modeled_by", "implemented_by", "implements", "references_ticket"}
+
+_IDENTIFIER_STOPWORDS = {"get", "set", "gui", "lib", "opt", "ama", "def", "type"}
+_NAME_STOPWORDS = {"rule", "entity", "the", "and", "for", "with", "this", "table", "custom"}
+_COMPOUND_IDENTIFIER_RE = re.compile(r"\b[A-Za-z][a-z0-9]*(?:[A-Z_][A-Za-z0-9]*)+\b")
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]+")
+_CODE_TEXT_FIELDS = ("name", "description", "docstring", "comments", "code")
+
 
 def split_identifier(ident):
     """Splits camelCase, PascalCase, and snake_case into lowercase word tokens."""
-    # Strip method signatures or class prefixes
     clean = re.sub(r"^[A-Za-z]+:\s*|\(\)|\.qbl|\.def|\.ts|\.js|\.py", "", ident)
     clean = clean.split(".")[-1]  # take method name if class.method
     words = re.findall(r'[A-Z]?[a-z0-9]+|[A-Z]+(?=[A-Z][a-z0-9]|\b)', clean)
-    tokens = {
-        w.lower()
-        for w in words
-        if len(w) > 2 and w.lower() not in {"get", "set", "gui", "lib", "opt", "ama", "def", "type"}
-    }
-    return tokens
+    return {w.lower() for w in words if len(w) > 2 and w.lower() not in _IDENTIFIER_STOPWORDS}
+
+
+def _short_name(name: str) -> str:
+    return re.sub(r"\(.*\)$", "", str(name or "")).split(".")[-1].strip()
 
 
 def extract_business_phrases(node):
-    """Extracts key searchable phrases and tokens from a business node."""
+    """Return `(full_text, tokens)` for a business node.
+
+    Tokens come from the node name plus compound identifiers (CamelCase / snake_case) found in
+    its description and context; plain prose words in long descriptions are ignored.
+    """
     name = node.get("name", "")
     desc = node.get("description", "")
     context = node.get("context", "")
+    full_text = f"{name} {desc} {context}"
 
-    # Combined text for searching
-    full_text = f"{name} {desc} {context}".lower()
-
-    # Direct tokens
-    words = re.findall(r'[a-zA-Z0-9_]+', name)
     tokens = {
         w.lower()
-        for w in words
-        if len(w) > 2
-        and w.lower() not in {"rule", "entity", "the", "and", "for", "with", "this", "table", "custom"}
+        for w in _WORD_RE.findall(name)
+        if len(w) > 2 and w.lower() not in _NAME_STOPWORDS
     }
-
+    for ident in _COMPOUND_IDENTIFIER_RE.findall(f"{name} {desc} {context}"):
+        tokens |= split_identifier(ident)
     return full_text, tokens
 
 
@@ -62,7 +82,7 @@ def _build_source_patterns(cfg: ProjectConfig | None) -> list[tuple[str | None, 
     patterns: list[tuple[str | None, re.Pattern[str], re.Pattern[str]]] = []
     connectors = list_connectors()
 
-    if cfg and cfg.ticket_sources:
+    if cfg and getattr(cfg, "ticket_sources", None):
         for src in cfg.ticket_sources:
             if not src.enabled:
                 continue
@@ -74,7 +94,6 @@ def _build_source_patterns(cfg: ProjectConfig | None) -> list[tuple[str | None, 
 
             commit_re = re.compile(rf"(?<![A-Za-z0-9])({raw_pat})(?![A-Za-z0-9])")
             if raw_pat.startswith("#"):
-                # In code docstrings/comments, require repo prefix or 'issue/fixes/closes/ref' before #<num>
                 code_re = re.compile(
                     rf"(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|(?:issue|fixes|closes|refs|ticket)\s+)({raw_pat})(?!\d)",
                     re.IGNORECASE,
@@ -108,18 +127,11 @@ def parse_git_log_output(raw_log: str) -> list[dict[str, Any]]:
         files_block = parts[3].strip() if len(parts) > 3 else ""
         files = [line.strip() for line in files_block.splitlines() if line.strip()]
         if sha:
-            commits.append(
-                {
-                    "sha": sha,
-                    "subject": subject,
-                    "body": body,
-                    "files": files,
-                }
-            )
+            commits.append({"sha": sha, "subject": subject, "body": body, "files": files})
     return commits
 
 
-def _fetch_git_commits(repo_path: str, branches: list[Any] | None = None, max_commits: int = 500) -> list[dict[str, Any]]:
+def _fetch_git_commits(repo_path: str, branches: list[Any] | None = None, max_commits: int = 5000) -> list[dict[str, Any]]:
     if not repo_path or not os.path.isdir(repo_path):
         return []
     branch_names: list[str] = []
@@ -128,35 +140,76 @@ def _fetch_git_commits(repo_path: str, branches: list[Any] | None = None, max_co
             branch_names.append(str(b["name"]))
         elif isinstance(b, str) and b.strip():
             branch_names.append(b.strip())
-    if not branch_names:
-        branch_names = ["HEAD"]
+
+    def _log(ref: str) -> list[dict[str, Any]] | None:
+        cmd = ["git", "log", ref, "--no-merges", f"-n{max_commits}", "--format=%x1e%H%x1f%s%x1f%b%x1f", "--name-only"]
+        try:
+            proc = subprocess.run(
+                cmd, cwd=repo_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120
+            )
+        except Exception:
+            return None
+        return parse_git_log_output(proc.stdout) if proc.returncode == 0 else None
 
     all_commits: dict[str, dict[str, Any]] = {}
     for ref in branch_names:
-        cmd = [
-            "git",
-            "log",
-            ref,
-            f"-n{max_commits}",
-            "--format=%x1e%H%x1f%s%x1f%b%x1f",
-            "--name-only",
-        ]
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=repo_path,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
-            if proc.returncode == 0 and proc.stdout:
-                for c in parse_git_log_output(proc.stdout):
-                    all_commits[c["sha"]] = c
-        except Exception:
-            continue
+        for c in _log(ref) or []:
+            all_commits[c["sha"]] = c
+    if not all_commits:
+        if branch_names:
+            print(f"[!] None of the configured branches {branch_names} produced a git log; falling back to HEAD.")
+        for c in _log("HEAD") or []:
+            all_commits[c["sha"]] = c
     return list(all_commits.values())
+
+
+def _setting(cfg: Any, name: str, default: Any) -> Any:
+    value = getattr(cfg, name, None) if cfg is not None else None
+    return default if value is None else value
+
+
+def _node_type(node: dict[str, Any]) -> str:
+    return node.get("type", node.get("label", ""))
+
+
+def _is_previous_linker_edge(edge: dict[str, Any], types: dict[str, str]) -> bool:
+    """True for edges written by this linker, including runs that predate the `origin` marker."""
+    if edge.get("origin") == LINKER_ORIGIN:
+        return True
+    rel = edge.get("relationship", edge.get("type"))
+    src_t, tgt_t = types.get(edge.get("source"), ""), types.get(edge.get("target"), "")
+    if rel in ("modeled_by", "implemented_by"):
+        return src_t in BUSINESS_TYPES and tgt_t not in BUSINESS_TYPES
+    if rel == "implements":
+        return tgt_t == "Ticket" and src_t not in BUSINESS_TYPES
+    return False
+
+
+def _read_source_text(path: str, cache: dict[str, str]) -> str:
+    if path in cache:
+        return cache[path]
+    text = ""
+    try:
+        with open(path, "rb") as fp:
+            raw = fp.read(2_000_000)
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw.decode("utf-16", errors="ignore")
+        else:
+            text = raw.decode("utf-8", errors="ignore")
+    except OSError:
+        pass
+    cache[path] = text
+    return text
+
+
+def _relative_code_path(filepath: str, repo_root: str | None) -> str:
+    fp = str(filepath).replace("\\", "/")
+    if repo_root and os.path.isabs(filepath):
+        try:
+            fp = os.path.relpath(filepath, repo_root).replace("\\", "/")
+        except ValueError:
+            pass
+    return fp.lstrip("./").lower()
 
 
 def link_business_to_code(
@@ -164,40 +217,43 @@ def link_business_to_code(
     cfg: ProjectConfig | None = None,
     git_commits: list[dict[str, Any]] | None = None,
 ):
+    """Link business/ticket nodes to code and commits in-place; returns `(graph_data, linker_edge_count)`."""
+    max_links = int(_setting(cfg, "linking_max_links_per_node", 8))
+    min_score = float(_setting(cfg, "linking_min_score", 0.5))
+    scan_code_text = bool(_setting(cfg, "linking_scan_code_text", True))
+    max_commit_files = int(_setting(cfg, "linking_max_commit_files", 50))
+    repo_root = _setting(cfg, "source_code_repo", None)
+
     nodes = graph_data.get("nodes", [])
-    edges = graph_data.get("edges", [])
+    types = {n["id"]: _node_type(n) for n in nodes}
 
+    # Replace (not accumulate) the output of previous linker runs.
+    stale_commits = {nid for nid, t in types.items() if t == "Commit"}
+    nodes[:] = [n for n in nodes if n["id"] not in stale_commits]
+    edges = [
+        e for e in graph_data.get("edges", [])
+        if not _is_previous_linker_edge(e, types) and e.get("source") not in stale_commits
+    ]
+    graph_data["edges"] = edges
     existing_node_ids = {n["id"]: n for n in nodes}
-    existing_edge_keys = {(e["source"], e["target"], e.get("relationship", e.get("type"))) for e in edges}
 
-    business_nodes = []
-    code_classes = []
-    code_methods = []
-    code_nodes = []
-
-    # Index known tickets by key and (source, key)
     known_tickets_by_key: dict[str, list[str]] = {}
     known_tickets_by_source_key: dict[tuple[str, str], str] = {}
+    business_nodes: list[dict[str, Any]] = []
+    code_nodes: list[dict[str, Any]] = []
 
     for n in nodes:
-        ntype = n.get("type", n.get("label", ""))
-        if ntype in ["BusinessRule", "Entity", "Concept", "Feature", "Ticket"]:
+        ntype = _node_type(n)
+        if ntype in BUSINESS_TYPES:
             business_nodes.append(n)
         if ntype == "Ticket":
             tkey = n.get("ticket_key") or str(n["id"]).split(":", 2)[-1]
             tsrc = n.get("source") or "main"
             known_tickets_by_key.setdefault(tkey, []).append(n["id"])
             known_tickets_by_source_key[(tsrc, tkey)] = n["id"]
-        elif ntype == "CodeClass":
-            code_classes.append(n)
-            code_nodes.append(n)
-        elif ntype in ["CodeMethod", "CodeFunction"]:
-            code_methods.append(n)
-            code_nodes.append(n)
-        elif ntype == "CodeFile":
+        elif ntype in NAME_MATCH_TYPES or (n.get("filepath") and ntype not in BUSINESS_TYPES):
             code_nodes.append(n)
 
-    # Also consult TicketStore if cfg is provided so tickets in store are known
     if cfg is not None:
         try:
             store = open_store(cfg)
@@ -224,68 +280,27 @@ def link_business_to_code(
         except Exception:
             pass
 
-    print(
-        f"[*] Found {len(business_nodes)} business/ticket nodes, "
-        f"{len(code_classes)} code classes, {len(code_methods)} code methods."
-    )
+    print(f"[*] Linking {len(business_nodes)} business/ticket nodes against {len(code_nodes)} code nodes.")
 
-    new_edges = []
+    links: dict[tuple[str, str, str], dict[str, Any]] = {}
 
-    def add_edge(source, target, rel):
+    def add_link(source: str, target: str, rel: str, confidence: float, evidence: str) -> None:
         key = (source, target, rel)
-        if key not in existing_edge_keys:
-            new_edges.append({
+        edge = links.get(key)
+        if edge is None:
+            links[key] = {
                 "source": source,
                 "target": target,
-                "relationship": rel
-            })
-            existing_edge_keys.add(key)
+                "relationship": rel,
+                "origin": LINKER_ORIGIN,
+                "confidence": round(confidence, 3),
+                "evidence": [evidence],
+            }
+            return
+        edge["confidence"] = round(max(edge["confidence"], confidence), 3)
+        if evidence not in edge["evidence"] and len(edge["evidence"]) < 5:
+            edge["evidence"].append(evidence)
 
-    # Index code symbols by their token sets
-    class_tokens = [(c, split_identifier(c.get("name", ""))) for c in code_classes]
-    method_tokens = [(m, split_identifier(m.get("name", ""))) for m in code_methods]
-
-    linked_rules = set()
-
-    for b_node in business_nodes:
-        b_id = b_node["id"]
-        full_text, b_tokens = extract_business_phrases(b_node)
-
-        # 1. Match against Code Classes (modeled_by)
-        for c_node, c_toks in class_tokens:
-            if not c_toks:
-                continue
-
-            c_name_lower = c_node.get("name", "").lower()
-
-            # Exact class name in business text or high token intersection
-            if c_name_lower in full_text and len(c_name_lower) > 4:
-                add_edge(b_id, c_node["id"], "modeled_by")
-                linked_rules.add(b_id)
-            elif len(b_tokens) > 1 and len(c_toks) > 1:
-                intersection = b_tokens.intersection(c_toks)
-                if len(intersection) >= 2 or (len(intersection) == len(c_toks) and len(c_toks) >= 2):
-                    add_edge(b_id, c_node["id"], "modeled_by")
-                    linked_rules.add(b_id)
-
-        # 2. Match against Code Methods (implemented_by)
-        for m_node, m_toks in method_tokens:
-            if not m_toks:
-                continue
-
-            m_name_lower = m_node.get("name", "").lower()
-
-            # Direct mention of method name in description or heavy token match
-            if len(m_toks) >= 2:
-                intersection = b_tokens.intersection(m_toks)
-                if len(intersection) >= 2:
-                    add_edge(b_id, m_node["id"], "implemented_by")
-                    linked_rules.add(b_id)
-                elif m_name_lower in full_text and len(m_name_lower) > 5:
-                    add_edge(b_id, m_node["id"], "implemented_by")
-                    linked_rules.add(b_id)
-
-    # 3. Explicit Ticket Key Detection in Code Nodes & Git Commits
     source_patterns = _build_source_patterns(cfg)
 
     def _resolve_ticket_targets(src_name: str | None, matched_key: str) -> list[str]:
@@ -293,37 +308,53 @@ def link_business_to_code(
             return [known_tickets_by_source_key[(src_name, matched_key)]]
         return known_tickets_by_key.get(matched_key, [])
 
-    for c_node in code_nodes:
-        code_text = " ".join(
-            str(c_node.get(field) or "")
-            for field in ("name", "description", "docstring", "comments", "code")
-        )
-        if not code_text.strip():
-            continue
-        for src_name, code_re, _ in source_patterns:
-            for match in code_re.finditer(code_text):
-                matched_key = match.group(1)
-                for ticket_id in _resolve_ticket_targets(src_name, matched_key):
-                    add_edge(c_node["id"], ticket_id, "implements")
+    def _ticket_mentions(text: str, use_code_regex: bool) -> set[str]:
+        found: set[str] = set()
+        for src_name, code_re, commit_re in source_patterns:
+            for match in (code_re if use_code_regex else commit_re).finditer(text):
+                found.update(_resolve_ticket_targets(src_name, match.group(1)))
+        return found
 
-    # Optional Git commit log scanning
+    # 1a. Ticket keys in code node text and (optionally) the source file itself.
+    source_cache: dict[str, str] = {}
+    for c_node in code_nodes:
+        code_text = " ".join(str(c_node.get(field) or "") for field in _CODE_TEXT_FIELDS)
+        fp = c_node.get("filepath")
+        if scan_code_text and fp and os.path.isfile(fp):
+            code_text = f"{code_text}\n{_read_source_text(fp, source_cache)}"
+        for ticket_id in _ticket_mentions(code_text, use_code_regex=True):
+            add_link(c_node["id"], ticket_id, "implements", 0.95, "code_text")
+
+    # 1b. Ticket keys cited by business documents.
+    for b_node in business_nodes:
+        if _node_type(b_node) not in DOCUMENT_TYPES:
+            continue
+        text = " ".join(str(b_node.get(f) or "") for f in ("name", "description", "context"))
+        for ticket_id in _ticket_mentions(text, use_code_regex=False):
+            add_link(b_node["id"], ticket_id, "references_ticket", 0.9, "document_text")
+
+    # 1c. Ticket keys in commit messages, linked to the code files each commit touched.
     commits_to_scan = git_commits
-    if commits_to_scan is None and cfg and getattr(cfg, "tickets_scan_git_log", False) and cfg.source_code_repo:
+    if commits_to_scan is None and cfg and getattr(cfg, "tickets_scan_git_log", False) and repo_root:
         commits_to_scan = _fetch_git_commits(
-            cfg.source_code_repo,
+            repo_root,
             getattr(cfg, "source_code_branches", None),
+            max_commits=int(_setting(cfg, "linking_max_commits", 5000)),
         )
 
     if commits_to_scan:
-        # Index code nodes by basename / normalized relative filepath
-        code_nodes_by_file: dict[str, list[str]] = {}
+        code_by_path: dict[str, list[str]] = defaultdict(list)
+        paths_by_basename: dict[str, set[str]] = defaultdict(set)
         for cn in code_nodes:
             fp = cn.get("filepath") or cn.get("source_file") or ""
             if fp:
-                norm_fp = str(fp).replace("\\", "/").lower()
-                code_nodes_by_file.setdefault(norm_fp, []).append(cn["id"])
-                base_fp = os.path.basename(norm_fp)
-                code_nodes_by_file.setdefault(base_fp, []).append(cn["id"])
+                rel = _relative_code_path(fp, repo_root)
+                code_by_path[rel].append(cn["id"])
+                paths_by_basename[os.path.basename(rel)].add(rel)
+        # Basenames repeat across folders (e.g. Method_CalcWeight.qbl per type); only unique ones are usable.
+        basename_owner = {
+            b: code_by_path[next(iter(paths))] for b, paths in paths_by_basename.items() if len(paths) == 1
+        }
 
         for commit in commits_to_scan:
             sha = str(commit.get("sha") or "").strip()
@@ -334,14 +365,7 @@ def link_business_to_code(
             body = str(commit.get("body") or "").strip()
             msg = f"{subject}\n{body}".strip()
 
-            matched_ticket_ids: list[str] = []
-            for src_name, _, commit_re in source_patterns:
-                for match in commit_re.finditer(msg):
-                    mkey = match.group(1)
-                    for tid in _resolve_ticket_targets(src_name, mkey):
-                        if tid not in matched_ticket_ids:
-                            matched_ticket_ids.append(tid)
-
+            matched_ticket_ids = sorted(_ticket_mentions(msg, use_code_regex=False))
             if not matched_ticket_ids:
                 continue
 
@@ -356,22 +380,108 @@ def link_business_to_code(
                 }
                 nodes.append(cnode)
                 existing_node_ids[commit_node_id] = cnode
-
             for tid in matched_ticket_ids:
-                add_edge(commit_node_id, tid, "implements")
+                add_link(commit_node_id, tid, "implements", 1.0, f"commit:{short_sha}")
 
-            # Link touched code nodes to those tickets
-            for touched in commit.get("files") or []:
-                norm_t = str(touched).replace("\\", "/").lower()
-                base_t = os.path.basename(norm_t)
-                linked_cids = code_nodes_by_file.get(norm_t) or code_nodes_by_file.get(base_t) or []
+            touched = commit.get("files") or []
+            if len(touched) > max_commit_files:
+                continue
+            for path in touched:
+                rel = _relative_code_path(path, None)
+                linked_cids = code_by_path.get(rel) or basename_owner.get(os.path.basename(rel)) or []
                 for cid in linked_cids:
                     for tid in matched_ticket_ids:
-                        add_edge(cid, tid, "implements")
+                        add_link(cid, tid, "implements", 0.9, f"commit:{short_sha}")
 
+    # 2. Name matching, scored by token rarity and capped per business node.
+    name_nodes = [c for c in code_nodes if _node_type(c) in NAME_MATCH_TYPES]
+    code_tokens = [split_identifier(c.get("name", "")) for c in name_nodes]
+    df: dict[str, int] = defaultdict(int)
+    postings: dict[str, list[int]] = defaultdict(list)
+    for idx, toks in enumerate(code_tokens):
+        for t in toks:
+            df[t] += 1
+            postings[t].append(idx)
+    n_code = len(name_nodes)
+
+    def idf(token: str) -> float:
+        d = df.get(token, 0)
+        return math.log(1 + (n_code - d + 0.5) / (d + 0.5))
+
+    max_idf = math.log(1 + (n_code + 0.5) / 0.5)
+
+    by_short_name: dict[str, list[int]] = defaultdict(list)
+    for idx, c in enumerate(name_nodes):
+        short = _short_name(c.get("name", "")).lower()
+        if len(short) > 4:
+            by_short_name[short].append(idx)
+
+    candidates_by_business: dict[str, dict[int, tuple[float, str]]] = {}
+    for b_node in business_nodes:
+        full_text, b_tokens = extract_business_phrases(b_node)
+        scores: dict[int, tuple[float, str]] = {}
+
+        candidate_idx: set[int] = set()
+        for t in b_tokens:
+            candidate_idx.update(postings.get(t, ()))
+        for idx in candidate_idx:
+            c_toks = code_tokens[idx]
+            if len(c_toks) < 2:
+                continue
+            shared = b_tokens & c_toks
+            if len(shared) < 2:
+                continue
+            score = sum(idf(t) for t in shared) / sum(idf(t) for t in c_toks)
+            if score >= min_score:
+                scores[idx] = (score, "name_tokens:" + ",".join(sorted(shared)))
+
+        for word in set(w.lower() for w in _WORD_RE.findall(full_text)):
+            owners = by_short_name.get(word)
+            if not owners:
+                continue
+            name_tokens = code_tokens[owners[0]] or {word}
+            if len(name_tokens) >= 2:
+                score = 1.0
+            else:
+                score = min(1.0, sum(idf(t) for t in name_tokens) / max_idf)
+            score /= len(owners) ** 0.5
+            for idx in owners:
+                if score >= min_score and score > scores.get(idx, (0.0, ""))[0]:
+                    scores[idx] = (score, f"name_mention:{word}")
+        if scores:
+            candidates_by_business[b_node["id"]] = scores
+
+    # Hub dampening: code nodes matched by many business nodes carry little information.
+    matched_by: dict[int, int] = defaultdict(int)
+    for scores in candidates_by_business.values():
+        for idx in scores:
+            matched_by[idx] += 1
+    n_business = max(1, len(business_nodes))
+    hub_norm = math.log(n_business + 1)
+
+    name_linked = 0
+    for b_id, scores in candidates_by_business.items():
+        damped = {
+            idx: (score * math.log((n_business + 1) / matched_by[idx]) / hub_norm, evidence)
+            for idx, (score, evidence) in scores.items()
+        }
+        best = sorted(
+            ((idx, se) for idx, se in damped.items() if se[0] >= min_score * 0.5),
+            key=lambda kv: kv[1][0],
+            reverse=True,
+        )[:max_links]
+        for idx, (score, evidence) in best:
+            c_node = name_nodes[idx]
+            rel = "modeled_by" if _node_type(c_node) == "CodeClass" else "implemented_by"
+            add_link(b_id, c_node["id"], rel, min(0.8, score), evidence)
+        if best:
+            name_linked += 1
+
+    new_edges = list(links.values())
+    evidence_links = sum(1 for e in new_edges if not e["evidence"][0].startswith("name_"))
     print(
-        f"[+] Created {len(new_edges)} cross-domain links connecting "
-        f"{len(linked_rules)} business/ticket nodes to code!"
+        f"[+] Created {len(new_edges)} cross-domain links ({evidence_links} from explicit evidence, "
+        f"{len(new_edges) - evidence_links} from name matching; {name_linked} business/ticket nodes name-matched)."
     )
     edges.extend(new_edges)
     if "metadata" in graph_data and isinstance(graph_data["metadata"], dict):
