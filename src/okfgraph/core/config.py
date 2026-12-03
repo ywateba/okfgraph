@@ -206,11 +206,10 @@ class ProjectConfig:
 
         self.project_name = raw_data.get("project_name", "Unknown Project")
 
-        self.project_folder = raw_data.get("project_folder")
-        if not self.project_folder or not os.path.exists(self.project_folder):
-            self.project_folder = self.project_dir
-        else:
-            self.project_folder = os.path.abspath(self.project_folder)
+        project_folder = raw_data.get("project_folder")
+        if project_folder:
+            project_folder = os.path.abspath(os.path.join(self.project_dir, project_folder))
+        self.project_folder = project_folder if project_folder and os.path.isdir(project_folder) else self.project_dir
 
         self.env = self._load_env()
         self.config_warnings: list[str] = []
