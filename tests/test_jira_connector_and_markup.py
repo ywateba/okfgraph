@@ -207,7 +207,7 @@ def test_three_jira_fixtures_epic_story_bug():
                             "content": [
                                 {
                                     "type": "paragraph",
-                                    "content": [{"type": "text", "text": "Added to QBL model."}],
+                                    "content": [{"type": "text", "text": "Added to domain model."}],
                                 }
                             ],
                         },
@@ -254,7 +254,7 @@ def test_three_jira_fixtures_epic_story_bug():
     assert t_story.links[0].type == "blocks"
     assert t_story.links[0].target_key == "FP-102"
     assert len(t_story.comments) == 1
-    assert t_story.comments[0].body == "Added to QBL model."
+    assert t_story.comments[0].body == "Added to domain model."
     assert t_story.fix_versions == ["2025.Q1"]
     assert t_story.resolution == "Done"
     assert t_story.extra["timetracking"] == {"originalEstimate": "2d"}

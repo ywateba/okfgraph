@@ -23,7 +23,7 @@ def test_merge_replaces_stale_code_and_keeps_business_layer():
     code_graph = {
         "nodes": [
             {"id": "CodeClass A", "type": "CodeClass", "name": "A"},
-            {"id": "CodeMethod A.Keep()", "type": "CodeMethod", "name": "A.Keep()", "filepath": "a.qbl"},
+            {"id": "CodeMethod A.Keep()", "type": "CodeMethod", "name": "A.Keep()", "filepath": "a.py"},
             {"id": "CodeMethod A.New()", "type": "CodeMethod", "name": "A.New()"},
         ],
         "edges": [
@@ -37,7 +37,7 @@ def test_merge_replaces_stale_code_and_keeps_business_layer():
     ids = {n["id"] for n in merged["nodes"]}
     assert ids == {"BR-1", "FP-1", "CodeClass A", "CodeMethod A.Keep()", "CodeMethod A.New()"}
     keep = next(n for n in merged["nodes"] if n["id"] == "CodeMethod A.Keep()")
-    assert keep["filepath"] == "a.qbl" and keep["origin"] == CODE_ORIGIN
+    assert keep["filepath"] == "a.py" and keep["origin"] == CODE_ORIGIN
     edges = {(e["source"], e["target"], e["relationship"]) for e in merged["edges"]}
     assert edges == {
         ("BR-1", "CodeMethod A.Keep()", "implemented_by"),
@@ -52,3 +52,29 @@ def test_merge_replaces_stale_code_and_keeps_business_layer():
     again, again_stats = merge_code_graph(merged, code_graph)
     assert {n["id"] for n in again["nodes"]} == ids
     assert again_stats["code_nodes_removed"] == 0 and again_stats["code_nodes_added"] == 0
+
+
+def test_merge_preserves_ticket_component_nodes_when_extractor_emits_component():
+    existing = {
+        "metadata": {},
+        "nodes": [
+            {"id": "component:main:Backend", "type": "Component", "name": "Backend"},
+            {"id": "ticket:main:TCK-1", "type": "Ticket", "name": "TCK-1"},
+        ],
+        "edges": [
+            {"source": "ticket:main:TCK-1", "target": "component:main:Backend", "relationship": "belongs_to"},
+        ],
+    }
+    code_graph = {
+        "nodes": [
+            {"id": "ui:Navbar", "type": "Component", "name": "Navbar"},
+        ],
+        "edges": [],
+    }
+    merged, _ = merge_code_graph(existing, code_graph)
+    ids = {n["id"] for n in merged["nodes"]}
+    assert "component:main:Backend" in ids
+    assert "ui:Navbar" in ids
+    assert ("ticket:main:TCK-1", "component:main:Backend", "belongs_to") in {
+        (e["source"], e["target"], e["relationship"]) for e in merged["edges"]
+    }

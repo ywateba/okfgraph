@@ -108,7 +108,7 @@ def test_bm25_ppr_semantic_paths_and_communities(tmp_path):
         ]
     )
     code_lines.extend([f"// footer line {i}" for i in range(102, 150)])
-    code_file = tmp_path / "Method_GetSafetyStockFairShare.qbl"
+    code_file = tmp_path / "Method_GetSafetyStockFairShare.py"
     code_file.write_text("\n".join(code_lines), encoding="utf-8")
 
     G = _build_sample_graph(str(code_file))
@@ -156,7 +156,7 @@ def test_bm25_ppr_semantic_paths_and_communities(tmp_path):
 
 
 def test_mcp_sota_tools(tmp_path):
-    code_file = tmp_path / "Method_GetSafetyStockFairShare.qbl"
+    code_file = tmp_path / "Method_GetSafetyStockFairShare.py"
     code_file.write_text(
         "Method GetSafetyStockFairShare()\n{\n  return 42.0;\n}\n",
         encoding="utf-8",

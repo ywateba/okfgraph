@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any, Dict, Tuple
 
 CODE_ORIGIN = "code_extractor"
-_NON_CODE_TYPES = {"BusinessRule", "Entity", "Concept", "Feature", "Ticket", "Commit", "Document"}
+_NON_CODE_TYPES = {"BusinessRule", "Entity", "Concept", "Feature", "Ticket", "Component", "Commit", "Document"}
 
 
 def _edge_key(edge: Dict[str, Any]) -> Tuple[Any, Any, Any]:

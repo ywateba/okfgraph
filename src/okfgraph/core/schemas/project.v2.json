@@ -253,7 +253,7 @@
             "file_extensions": {
               "type": "array",
               "items": { "type": "string" },
-              "description": "File extensions to include in code extraction (e.g. ['.js', '.ts', '.qbl'])."
+              "description": "File extensions to include in code extraction (e.g. ['.py', '.ts', '.js'])."
             },
             "branches": {
               "type": "array",

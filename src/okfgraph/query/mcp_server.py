@@ -480,12 +480,18 @@ def trace_call_hierarchy(
     if symbol in G:
         start_node = symbol
     else:
-        # Search by name; a trailing "()" is optional
+        # Search by name; a trailing "()" is optional. Prefer exact match, then leaf method match.
         sym_lower = symbol.lower().removesuffix("()")
+        leaf_fallback = None
         for nid, data in G.nodes(data=True):
-            if str(data.get("name", "")).lower().removesuffix("()") == sym_lower:
+            cand = str(data.get("name", "")).lower().removesuffix("()")
+            if cand == sym_lower:
                 start_node = nid
                 break
+            if leaf_fallback is None and "." not in sym_lower and "." in cand and cand.split(".")[-1] == sym_lower:
+                leaf_fallback = nid
+        if start_node is None and leaf_fallback is not None:
+            start_node = leaf_fallback
 
     if not start_node:
         return {"error": f"Symbol or node '{symbol}' not found in graph."}
@@ -502,7 +508,7 @@ def trace_call_hierarchy(
 
         for u, v, data in edges:
             target = v if direction == "downstream" else u
-            relationship = data.get("relationship")
+            relationship = data.get("relationship") or data.get("type")
             if relationship in _CALL_LABELS:
                 t_data = G.nodes.get(target, {})
                 t_name = t_data.get("name", target)

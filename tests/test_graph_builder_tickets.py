@@ -109,8 +109,8 @@ artifacts:
 
     # JSON-LD check
     ld_types = {item["@id"]: item for item in json_ld["@graph"]}
-    assert ld_types["ama:ticket:main:FP-101"]["@type"] == "Ticket"
-    assert ld_types["ama:ticket:main:FP-101"]["url"] == f"{base_url}/browse/FP-101"
+    assert ld_types["okf:ticket:main:FP-101"]["@type"] == "Ticket"
+    assert ld_types["okf:ticket:main:FP-101"]["url"] == f"{base_url}/browse/FP-101"
 
     # MCP get_ticket tool check
     init_graph(str(yaml_path))

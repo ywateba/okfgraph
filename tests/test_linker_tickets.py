@@ -73,14 +73,14 @@ tickets:
                 "type": "CodeMethod",
                 "name": "GetSafetyStockFairShare",
                 "description": "Implements requirement FP-101 and ignores FP-999 and step #42.",
-                "filepath": "src/planner/fair_share.qbl",
+                "filepath": "src/planner/fair_share.py",
             },
             {
                 "id": "code:RoundBatchQuantity",
                 "type": "CodeMethod",
                 "name": "RoundBatchQuantity",
                 "description": "See fixes #42 for rounding details.",
-                "filepath": "src/planner/batch.qbl",
+                "filepath": "src/planner/batch.py",
             },
         ],
         "edges": [],
@@ -88,12 +88,12 @@ tickets:
 
     fake_raw_git_log = (
         "\x1eabcdef1234567890\x1ffeat(planner): implement FP-101 and close #42\x1f"
-        "Detailed commit body.\x1f\nsrc/planner/fair_share.qbl\n"
+        "Detailed commit body.\x1f\nsrc/planner/fair_share.py\n"
     )
     commits = parse_git_log_output(fake_raw_git_log)
     assert len(commits) == 1
     assert commits[0]["sha"] == "abcdef1234567890"
-    assert commits[0]["files"] == ["src/planner/fair_share.qbl"]
+    assert commits[0]["files"] == ["src/planner/fair_share.py"]
 
     updated, _ = link_business_to_code(graph_data, cfg=cfg, git_commits=commits)
 
@@ -106,7 +106,7 @@ tickets:
     assert ("code:GetSafetyStockFairShare", "ticket:main:FP-101", "implements") in edge_set
     # Non-existent FP-999 is not linked
     assert not any("FP-999" in e["target"] for e in updated["edges"])
-    # 'step #42' in GetSafetyStockFairShare did NOT false-positive, but commit touching fair_share.qbl linked it;
+    # 'step #42' in GetSafetyStockFairShare did NOT false-positive, but commit touching fair_share.py linked it;
     # let's check RoundBatchQuantity had 'fixes #42' in code description:
     assert ("code:RoundBatchQuantity", "ticket:gh:#42", "implements") in edge_set
     # Commit node linked to both FP-101 and #42:
@@ -141,12 +141,12 @@ def test_linker_replaces_previous_output_and_keeps_jira_links(tmp_path):
 
 def test_commit_files_match_repo_relative_paths_and_skip_ambiguous_basenames(tmp_path):
     repo = tmp_path / "model"
-    a = repo / "BL" / "Type_A" / "Method_CalcWeight.qbl"
-    b = repo / "BL" / "Type_B" / "Method_CalcWeight.qbl"
-    c = repo / "BL" / "Type_B" / "Method_SetBounds.qbl"
+    a = repo / "pkg_a" / "calc_weight.py"
+    b = repo / "pkg_b" / "calc_weight.py"
+    c = repo / "pkg_b" / "set_bounds.py"
     for p in (a, b, c):
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("Quintiq file version 2.0\n", encoding="utf-8")
+        p.write_text("# module\n", encoding="utf-8")
     graph = {
         "nodes": [
             _ticket("FP-7", "Decay size"),
@@ -157,8 +157,8 @@ def test_commit_files_match_repo_relative_paths_and_skip_ambiguous_basenames(tmp
         "edges": [],
     }
     commits = [
-        {"sha": "1111111111", "subject": "FP-7 decay", "body": "", "files": ["BL/Type_A/Method_CalcWeight.qbl"]},
-        {"sha": "2222222222", "subject": "FP-7 bounds", "body": "", "files": ["other/Method_CalcWeight.qbl", "x/Method_SetBounds.qbl"]},
+        {"sha": "1111111111", "subject": "FP-7 decay", "body": "", "files": ["pkg_a/calc_weight.py"]},
+        {"sha": "2222222222", "subject": "FP-7 bounds", "body": "", "files": ["other/calc_weight.py", "x/set_bounds.py"]},
     ]
     updated, _ = link_business_to_code(graph, cfg=_cfg(source_code_repo=str(repo)), git_commits=commits)
     linked = {e["source"] for e in updated["edges"] if e["target"] == "ticket:main:FP-7" and e["source"].startswith("m:")}
@@ -170,12 +170,12 @@ def test_commit_files_match_repo_relative_paths_and_skip_ambiguous_basenames(tmp
 
 
 def test_source_file_ticket_keys_and_document_citations(tmp_path):
-    qbl = tmp_path / "Function_CalcWeight.qbl"
-    qbl.write_text("TextBody: [* // TVK2 20261102 - FP-3105 only the first x periods *]", encoding="utf-8")
+    src_file = tmp_path / "calc_weight.py"
+    src_file.write_text("# FP-3105 apply decay only for the first N periods\ndef calc_weight(): pass\n", encoding="utf-8")
     graph = {
         "nodes": [
             _ticket("FP-3105", "Period decay size"),
-            {"id": "f:calc", "type": "CodeFunction", "name": "RangeInPriorityInPeriod.CalcWeight()", "filepath": str(qbl)},
+            {"id": "f:calc", "type": "CodeFunction", "name": "WeightCalculator.calc_weight()", "filepath": str(src_file)},
             {"id": "rule:1", "type": "BusinessRule", "name": "Decay", "description": "Introduced by FP-3105."},
         ],
         "edges": [],
@@ -206,3 +206,47 @@ def test_name_matching_is_capped_and_prefers_rare_tokens():
     assert len(targets) <= 3
     assert targets and max(targets, key=lambda e: e["confidence"])["target"] == "m:fair"
     assert all(0 < e["confidence"] <= 0.8 for e in targets)
+
+
+def test_python_ast_function_and_source_path_linking():
+    graph = {
+        "nodes": [
+            _ticket("FP-20", "Calculate cold chain penalty", "Update calculate_cold_chain_penalty in orders."),
+            {"id": "code:func:pkg/orders.py:calculate_cold_chain_penalty", "type": "Function", "name": "calculate_cold_chain_penalty", "source": "pkg/orders.py"},
+            {"id": "code:func:pkg/other.py:unrelated_helper", "type": "Function", "name": "unrelated_helper", "source": "pkg/other.py"},
+        ],
+        "edges": [],
+    }
+    commits = [
+        {"sha": "3333333333", "subject": "FP-20 cold chain fix", "body": "", "files": ["pkg/orders.py"]},
+    ]
+    updated, _ = link_business_to_code(graph, cfg=_cfg(), git_commits=commits)
+    edges = {(e["source"], e["target"], e["relationship"]) for e in updated["edges"]}
+    assert ("code:func:pkg/orders.py:calculate_cold_chain_penalty", "ticket:main:FP-20", "implements") in edges
+    assert ("ticket:main:FP-20", "code:func:pkg/orders.py:calculate_cold_chain_penalty", "implemented_by") in edges
+
+
+def test_scan_code_text_skips_sensitive_and_outside_repo_files(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env_file = repo / ".env"
+    env_file.write_text("SECRET_TICKET=FP-55\n", encoding="utf-8")
+    outside_file = tmp_path / "outside.py"
+    outside_file.write_text("# FP-55 leaked outside repo\n", encoding="utf-8")
+    inside_file = repo / "service.py"
+    inside_file.write_text("# FP-55 valid inside repo\n", encoding="utf-8")
+
+    graph = {
+        "nodes": [
+            _ticket("FP-55", "Security test"),
+            {"id": "code:env", "type": "CodeFile", "name": ".env", "filepath": str(env_file)},
+            {"id": "code:out", "type": "CodeFile", "name": "outside.py", "filepath": str(outside_file)},
+            {"id": "code:in", "type": "CodeFile", "name": "service.py", "filepath": str(inside_file)},
+        ],
+        "edges": [],
+    }
+    updated, _ = link_business_to_code(graph, cfg=_cfg(source_code_repo=str(repo)))
+    linked = {e["source"] for e in updated["edges"] if e["target"] == "ticket:main:FP-55"}
+    assert "code:in" in linked
+    assert "code:env" not in linked
+    assert "code:out" not in linked

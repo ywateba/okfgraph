@@ -231,3 +231,23 @@ inputs:
     already_res = mcp_server.migrate_project_config(project_path=p_str)
     assert already_res["status"] == "already_up_to_date"
 
+
+def test_trace_call_hierarchy_matches_class_method_by_leaf_name_and_type_edge(tmp_path):
+    import networkx as nx
+
+    G = nx.DiGraph()
+    G.add_node("code:method:orders.py:OrderService.process_order", type="CodeMethod", name="OrderService.process_order")
+    G.add_node("code:func:pricing.py:compute_discount", type="Function", name="compute_discount")
+    G.add_edge("code:method:orders.py:OrderService.process_order", "code:func:pricing.py:compute_discount", type="calls")
+
+    orig_graph = mcp_server._GRAPH
+    try:
+        mcp_server._GRAPH = G
+        res = mcp_server.trace_call_hierarchy("process_order", direction="downstream", max_depth=2)
+        assert "error" not in res
+        assert res["node_id"] == "code:method:orders.py:OrderService.process_order"
+        assert res["calls_found"] == 1
+        assert res["hierarchy"][0]["target_name"] == "compute_discount"
+    finally:
+        mcp_server._GRAPH = orig_graph
+

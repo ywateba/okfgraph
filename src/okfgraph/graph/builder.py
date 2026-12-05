@@ -240,7 +240,7 @@ def build_knowledge_graph(cfg):
 
     for node in nodes:
         ld_node = {
-            "@id": f"ama:{node['id']}",
+            "@id": f"okf:{node['id']}",
             "@type": node["type"],
             "name": node["name"],
         }
@@ -260,7 +260,7 @@ def build_knowledge_graph(cfg):
                 related.append({
                     "@type": "LinkRole",
                     "linkRelationship": edge["relationship"],
-                    "target": f"ama:{edge['target']}"
+                    "target": f"okf:{edge['target']}"
                 })
         if related:
             ld_node["relatedTo"] = related

@@ -23,16 +23,17 @@ from collections import defaultdict
 from typing import Any
 
 from okfgraph.core.config import ProjectConfig, load_config
+from okfgraph.core.security import SecurityError, ensure_within_directory, is_sensitive_file
 from okfgraph.tickets.registry import list_connectors
 from okfgraph.tickets.store import open_store
 
 LINKER_ORIGIN = "linker"
 BUSINESS_TYPES = {"BusinessRule", "Entity", "Concept", "Feature", "Ticket"}
 DOCUMENT_TYPES = BUSINESS_TYPES - {"Ticket"}
-NAME_MATCH_TYPES = {"CodeClass", "CodeMethod", "CodeFunction", "CodeFile"}
+NAME_MATCH_TYPES = {"CodeClass", "CodeMethod", "CodeFunction", "CodeFile", "Function", "File"}
 LINK_RELATIONSHIPS = {"modeled_by", "implemented_by", "implements", "references_ticket"}
 
-_IDENTIFIER_STOPWORDS = {"get", "set", "gui", "lib", "opt", "ama", "def", "type"}
+_IDENTIFIER_STOPWORDS = {"get", "set", "gui", "lib", "opt", "def", "type"}
 _NAME_STOPWORDS = {"rule", "entity", "the", "and", "for", "with", "this", "table", "custom"}
 _COMPOUND_IDENTIFIER_RE = re.compile(r"\b[A-Za-z][a-z0-9]*(?:[A-Z_][A-Za-z0-9]*)+\b")
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]+")
@@ -41,7 +42,7 @@ _CODE_TEXT_FIELDS = ("name", "description", "docstring", "comments", "code")
 
 def split_identifier(ident):
     """Splits camelCase, PascalCase, and snake_case into lowercase word tokens."""
-    clean = re.sub(r"^[A-Za-z]+:\s*|\(\)|\.qbl|\.def|\.ts|\.js|\.py", "", ident)
+    clean = re.sub(r"^[A-Za-z]+:\s*|\(\)|\.[A-Za-z0-9]{1,6}$", "", ident)
     clean = clean.split(".")[-1]  # take method name if class.method
     words = re.findall(r'[A-Z]?[a-z0-9]+|[A-Z]+(?=[A-Z][a-z0-9]|\b)', clean)
     return {w.lower() for w in words if len(w) > 2 and w.lower() not in _IDENTIFIER_STOPWORDS}
@@ -251,7 +252,7 @@ def link_business_to_code(
             tsrc = n.get("source") or "main"
             known_tickets_by_key.setdefault(tkey, []).append(n["id"])
             known_tickets_by_source_key[(tsrc, tkey)] = n["id"]
-        elif ntype in NAME_MATCH_TYPES or (n.get("filepath") and ntype not in BUSINESS_TYPES):
+        elif ntype in NAME_MATCH_TYPES or ((n.get("filepath") or n.get("source")) and ntype not in BUSINESS_TYPES):
             code_nodes.append(n)
 
     if cfg is not None:
@@ -320,8 +321,19 @@ def link_business_to_code(
     for c_node in code_nodes:
         code_text = " ".join(str(c_node.get(field) or "") for field in _CODE_TEXT_FIELDS)
         fp = c_node.get("filepath")
-        if scan_code_text and fp and os.path.isfile(fp):
-            code_text = f"{code_text}\n{_read_source_text(fp, source_cache)}"
+        if scan_code_text and fp:
+            candidate_fp = fp
+            if repo_root and not os.path.isabs(candidate_fp):
+                candidate_fp = os.path.join(repo_root, candidate_fp)
+            if not is_sensitive_file(candidate_fp):
+                allowed = True
+                if repo_root:
+                    try:
+                        candidate_fp = ensure_within_directory(candidate_fp, [repo_root])
+                    except SecurityError:
+                        allowed = False
+                if allowed and os.path.isfile(candidate_fp):
+                    code_text = f"{code_text}\n{_read_source_text(candidate_fp, source_cache)}"
         for ticket_id in _ticket_mentions(code_text, use_code_regex=True):
             add_link(c_node["id"], ticket_id, "implements", 0.95, "code_text")
 
@@ -346,12 +358,12 @@ def link_business_to_code(
         code_by_path: dict[str, list[str]] = defaultdict(list)
         paths_by_basename: dict[str, set[str]] = defaultdict(set)
         for cn in code_nodes:
-            fp = cn.get("filepath") or cn.get("source_file") or ""
+            fp = cn.get("filepath") or cn.get("source_file") or cn.get("source") or ""
             if fp:
                 rel = _relative_code_path(fp, repo_root)
                 code_by_path[rel].append(cn["id"])
                 paths_by_basename[os.path.basename(rel)].add(rel)
-        # Basenames repeat across folders (e.g. Method_CalcWeight.qbl per type); only unique ones are usable.
+        # Basenames repeat across folders (e.g. utils.py across packages); only unique ones are usable.
         basename_owner = {
             b: code_by_path[next(iter(paths))] for b, paths in paths_by_basename.items() if len(paths) == 1
         }

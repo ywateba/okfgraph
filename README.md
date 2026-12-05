@@ -10,7 +10,6 @@
 </p>
 
 <h1 align="center">OKFGraph</h1>
-
 <p align="center">
   <b>One local, MCP-first Knowledge Graph &amp; Multi-Hop GraphRAG engine linking Specs, Tickets, and Code ASTs.</b><br>
   4-way RRF + Personalized PageRank + Louvain communities in ~10 ms with <b>zero cloud LLM API cost</b>.<br>

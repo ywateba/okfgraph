@@ -1,7 +1,7 @@
 """
 Business Data Structuration Script
 ====================================
-Reads extracted text from ama-business-text/, structures it using the Gemini API,
+Reads extracted text from extracted_text/, structures it using the configured mode,
 and integrates with existing ticket data via TicketStore.
 
 Usage: python scripts/structure_business_data.py
